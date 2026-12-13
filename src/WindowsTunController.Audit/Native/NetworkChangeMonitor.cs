@@ -14,36 +14,38 @@ internal sealed class NetworkChangeMonitor : IDisposable
     private static readonly IpHelperNativeMethods.IpInterfaceChangeCallback InterfaceCallback = OnInterfaceChange;
 
     private readonly CallbackContext _context = new();
+    private readonly object _lifecycleGate = new();
     private GCHandle _contextHandle;
     private int _contextHandleAllocated;
     private IntPtr _routeNotificationHandle;
     private IntPtr _interfaceNotificationHandle;
     private int _started;
-    private int _stopGate;
     private int _disposed;
 
     internal int CallbackErrorCount => _context.CallbackErrorCount;
 
     internal void Start(bool requestInitialNotifications = false)
     {
-        if (!OperatingSystem.IsWindows())
+        lock (_lifecycleGate)
         {
-            throw new PlatformNotSupportedException("Network change notifications are supported on Windows only.");
-        }
+            if (!OperatingSystem.IsWindows())
+            {
+                throw new PlatformNotSupportedException("Network change notifications are supported on Windows only.");
+            }
 
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (Interlocked.CompareExchange(ref _started, 1, 0) != 0)
-        {
-            throw new InvalidOperationException("This network change monitor can only be started once.");
-        }
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (Interlocked.CompareExchange(ref _started, 1, 0) != 0)
+            {
+                throw new InvalidOperationException("This network change monitor can only be started once.");
+            }
 
-        _context.ConfigureInitialNotifications(requestInitialNotifications);
-        _contextHandle = GCHandle.Alloc(_context, GCHandleType.Normal);
-        Volatile.Write(ref _contextHandleAllocated, 1);
-        var callerContext = GCHandle.ToIntPtr(_contextHandle);
+            _context.ConfigureInitialNotifications(requestInitialNotifications);
+            _contextHandle = GCHandle.Alloc(_context, GCHandleType.Normal);
+            Volatile.Write(ref _contextHandleAllocated, 1);
+            var callerContext = GCHandle.ToIntPtr(_contextHandle);
 
-        try
-        {
+            try
+            {
             var routeStatus = IpHelperNativeMethods.NotifyRouteChange2(
                 IpHelperNativeMethods.AddressFamilyUnspecified,
                 RouteCallback,
@@ -92,18 +94,19 @@ internal sealed class NetworkChangeMonitor : IDisposable
                 throw new InvalidDataException("NotifyIpInterfaceChange succeeded without returning a notification handle.");
             }
         }
-        catch (Exception registrationException)
-        {
-            var cleanup = Stop();
-            if (!cleanup.IsStopped)
+            catch (Exception registrationException)
             {
-                throw new AggregateException(
-                    "Notification registration failed and cleanup did not fully complete.",
-                    registrationException,
-                    new InvalidOperationException(cleanup.ErrorMessage));
-            }
+                var cleanup = Stop();
+                if (!cleanup.IsStopped)
+                {
+                    throw new AggregateException(
+                        "Notification registration failed and cleanup did not fully complete.",
+                        registrationException,
+                        new InvalidOperationException(cleanup.ErrorMessage));
+                }
 
-            throw;
+                throw;
+            }
         }
     }
 
@@ -123,13 +126,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
 
     internal NetworkChangeStopResult Stop()
     {
-        if (Interlocked.CompareExchange(ref _stopGate, 1, 0) != 0)
-        {
-            return new NetworkChangeStopResult(
-                false, null, null, "Another thread is already stopping the notification registrations.");
-        }
-
-        try
+        lock (_lifecycleGate)
         {
             _context.MarkStopping();
 
@@ -190,10 +187,6 @@ internal sealed class NetworkChangeMonitor : IDisposable
                 routeStatus,
                 interfaceStatus,
                 errors.Count == 0 ? null : string.Join(" ", errors));
-        }
-        finally
-        {
-            Volatile.Write(ref _stopGate, 0);
         }
     }
 
