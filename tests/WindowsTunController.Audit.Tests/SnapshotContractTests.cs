@@ -24,15 +24,21 @@ public sealed class SnapshotContractTests
             Adapters: [],
             Errors: []);
 
-        var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(snapshot, new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        });
+        }));
 
-        StringAssert.Contains(json, "\"schemaVersion\":1");
-        StringAssert.Contains(json, "\"ipv4-ipv6-routes\",\"status\":\"not-implemented\"");
-        StringAssert.Contains(json, "\"adapters\":[]");
-        StringAssert.Contains(json, "\"errors\":[]");
+        var root = document.RootElement;
+        Assert.AreEqual(1, root.GetProperty("schemaVersion").GetInt32());
+        Assert.AreEqual(0, root.GetProperty("adapters").GetArrayLength());
+        Assert.AreEqual(0, root.GetProperty("errors").GetArrayLength());
+
+        var routeCapability = root.GetProperty("coverage")
+            .EnumerateArray()
+            .Single(item => item.GetProperty("capability").GetString() == "ipv4-ipv6-routes");
+
+        Assert.AreEqual("not-implemented", routeCapability.GetProperty("status").GetString());
     }
 
     [TestMethod]
