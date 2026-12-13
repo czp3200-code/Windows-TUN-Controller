@@ -259,7 +259,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
                     null);
             }
 
-            context.Events.Enqueue(changeEvent);
+            context.Enqueue(changeEvent);
             if (notificationType == MibInitialNotification)
             {
                 context.MarkInitialNotificationReceived();
@@ -310,7 +310,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
                     null);
             }
 
-            context.Events.Enqueue(changeEvent);
+            context.Enqueue(changeEvent);
             if (notificationType == MibInitialNotification)
             {
                 context.MarkInitialNotificationReceived();
