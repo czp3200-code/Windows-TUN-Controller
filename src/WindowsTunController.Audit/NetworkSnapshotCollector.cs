@@ -1,5 +1,4 @@
 using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using WindowsTunController.Audit.Models;
 
 namespace WindowsTunController.Audit;
