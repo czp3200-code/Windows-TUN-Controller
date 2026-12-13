@@ -33,6 +33,8 @@ public sealed class NetworkChangeMonitorTests
             monitor.WaitForInitialNotifications(TimeSpan.FromSeconds(10)),
             "Both initial registration callbacks were not received.");
 
+        Assert.IsTrue(monitor.WaitForChange(TimeSpan.Zero), "Queued callback events did not signal the watcher.");
+
         var events = monitor.DrainEvents();
         var initialEvents = events.Where(item => item.IsInitialNotification).ToArray();
 
