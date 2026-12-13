@@ -166,7 +166,7 @@ MIB_IPINTERFACE_ROW.ZoneIndices 实测长度为 16 个 ULONG（64 字节）。
 
 ### 4.6 当前结论
 
-ABI Probe、C# Marshal 布局合同测试和首轮只读 GetIpForwardTable2 / GetIpInterfaceTable 采集均已完成 Windows runner 验证。后续继续遵守：API 返回成功且指针非空才解析；每个成功分配的表缓冲区必须在 SafeHandle 生命周期中恰好释放一次；错误、空表、未实现、平台不支持分别表达；不调用任何路由/DNS/接口写入 API。GetBestRoute2、网络变化通知、WFP 清单和 Windows 10/11 桌面实机验证仍未完成。
+ABI Probe、C# Marshal 布局合同测试、只读 GetIpForwardTable2 / GetIpInterfaceTable 采集和显式 GetBestRoute2 查询均已完成首轮 Windows runner 验证。后续继续遵守：API 返回成功且指针非空才解析；每个成功分配的表缓冲区必须在 SafeHandle 生命周期中恰好释放一次；错误、空表、未实现、平台不支持分别表达；不调用任何路由/DNS/接口写入 API。网络变化通知、WFP 清单和 Windows 10/11 桌面实机验证仍未完成。
 
 
 ## 5. P0-02 首轮只读采集实现与真实验证
@@ -195,8 +195,37 @@ ABI Probe、C# Marshal 布局合同测试和首轮只读 GetIpForwardTable2 / Ge
 
 ### 5.3 尚未完成的边界
 
-- 当前路由表表示系统路由候选集合，不等于指定目的地址的最终选路；GetBestRoute2 尚未接入。
+- 当前路由表表示系统路由候选集合，不等于指定目的地址的最终选路；GetBestRoute2 查询是按接口约束的，不能解释成全局唯一赢家。
 - 网络变化通知及其注册/取消/生命周期尚未实现。
 - WFP 只读清单尚未实现。
 - 当前 Windows 验证环境是 GitHub Actions Windows Server 2025 x64 runner，不是 Windows 10/11 桌面实机。
 - 因此 P0 尚未完成，更不能宣布产品验收完成。
+
+
+## 6. P0-03 GetBestRoute2 接入与参数边界
+
+### 6.1 API 语义
+
+Microsoft Learn: https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getbestroute2
+
+- GetBestRoute2 接收 DestinationAddress，返回 BestRoute 和 BestSourceAddress。
+- InterfaceLuid 是可选参数；InterfaceIndex 是输入参数。至少需要一个有效的接口标识。文档说明优先使用非零 InterfaceLuid；若 LUID 为零则使用 InterfaceIndex。
+- SourceAddress 可传 NULL。
+- 本项目传入来自接口 metric 表的 NET_LUID 和 InterfaceIndex，并保留 SelectionScope，明确表示 interface-luid+index。
+- 查询必须指定接口，因此每个结果都是接口约束查询，不是系统全局唯一最优路由。
+- 默认不执行 best-route 查询；只有用户传入 --best-route <IP> 时才查询。可重复指定目标地址；--interface-index <index> 可把查询限制到指定接口。
+
+### 6.2 真实验证与错误保留
+
+- Run 49066406901：GetBestRoute2 首轮按所有接口查询，两个回环目标各有一个成功结果，其他接口查询返回错误；覆盖状态为 partial。
+- Run 49066711197：确认失败查询返回 ERROR_INVALID_PARAMETER (87)，没有把它伪装成 no-route。
+- Run 49066873218：同时传入 LUID 和 Index 后，接口 1 成功，接口 10、14 仍返回 87；CI 日志记录了每个接口标识和错误码。
+- Run 49067258508：增加 --interface-index 过滤后，在 loopback 接口索引 1 上对 127.0.0.1 和 ::1 查询均成功；best-route-query coverage collected。Windows Build/Test/Smoke Test 成功，Linux Build/Test 成功。快照 SHA-256：1DD5FB43365340D67D3460048094779C0E8C90BA4EEABB3B624EC4C45CCA261A。
+- Run 49067258508：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49067258508
+
+### 6.3 仍需继续调查
+
+- 对接口 10、14 的 ERROR_INVALID_PARAMETER (87) 尚未找到根因；不能把它们归类成“没有路由”。
+- 当前成功验证覆盖的是指定 loopback 接口和两个 loopback 目标，不代表其他接口、TUN 接口或真实 VPN 场景已验证。
+- 需在 Windows 10/11 实机及真实第三方 TUN 环境中验证接口 LUID/Index、SourceAddress 选择和接口约束行为。
+- 仍不能将 per-interface GetBestRoute2 结果描述为全系统唯一选路结果。
