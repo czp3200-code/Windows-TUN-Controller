@@ -16,14 +16,16 @@ CancelMibChangeNotify2 不得从同一 NotificationHandle 当前正在执行的�
 ## 2. 当前实现约束
 
 - Route 和 interface callback delegate 由静态字段强引用，避免委托被 GC 回收。
-- CallerContext 通过 GCHandle 保持 CallbackContext 存活；只有两项通知都成功取消后才释放。
+- CallerContext 仍由 GCHandle 提供不透明标识和根引用；回调不再直接调用 GCHandle.FromIntPtr，而是通过静态 ConcurrentDictionary 将 CallerContext 解析为 CallbackContext。
+- 两项通知均成功取消后，先从回调注册表移除 CallerContext，再释放 GCHandle 和等待事件对象。取消失败时保留注册表项、句柄和上下文，允许重试。
+- 该注册表使取消完成后才进入的迟到回调查找失败并直接返回；已经解析到上下文的回调则持有强引用，不会因注册表移除而丢失对象。回调与 Dispose 并发时，CallbackContext 内部已释放等待句柄可能导致的异常仍被 native callback 边界捕获。
 - 回调不调用用户代码、不执行取消、不等待锁；只复制必要字段并写入 ConcurrentQueue。
 - route callback 在回调期间复制路由行的地址族、接口身份、目的前缀和下一跳；不释放 Row。
 - interface callback 只读取 Family、InterfaceLuid、InterfaceIndex。该回调 Row 可能需要 GetIpInterfaceEntry 才能获取完整信息，本项目当前只需要稳定身份字段，因此不读取其余字段。
 - Route 和 interface 回调可并发，使用 ConcurrentQueue 收集事件。
 - Stop 先设置 stopping 标志，再从外部线程调用 CancelMibChangeNotify2。
-- 两项取消均成功后才释放 GCHandle 和等待事件对象。
-- 任一取消失败时保留未取消句柄和 CallbackContext，允许重试；不提前释放仍可能被回调使用的上下文。
+- 两项取消均成功后，先移除回调注册表项，再释放 GCHandle 和等待事件对象。
+- 任一取消失败时保留未取消句柄、注册表项和 CallbackContext，允许重试；不提前释放仍可能被回调使用的上下文。
 - 注册第二项通知失败时，尝试取消第一项已成功注册的通知；清理失败会作为 AggregateException 暴露。
 - 回调异常被捕获并计数，不允许异常穿越 native callback 边界。
 
@@ -48,6 +50,12 @@ Run 49067944732：
 
 首轮失败历史：
 - Run 49067700720：Windows 测试失败，实际收到 4 次初始通知，而旧断言只期待 2 次。没有忽略多余回调；按 AF_UNSPEC 的 IPv4/IPv6 行为修正计数和断言，后续 Run 49067944732 通过。
+
+### 迟到回调边界（提交 60c9fba / 66c2100）
+
+Microsoft 对 CancelMibChangeNotify2 的说明明确其职责是 deregister 通知，并禁止在同一回调线程中调用；文档没有明确承诺成功返回时所有已进入或排队的 callback 都已完全退出。因此实现不再把 GCHandle.FromIntPtr 的调用与 GCHandle.Free 的时序安全寄托在该假设上：callback 通过并发注册表查找上下文，成功取消后移除条目，迟到 callback 无法再取得已释放上下文。测试 Late_callback_after_stop_cannot_resolve_a_released_context 在 Windows runner 上通过反射捕获 CallerContext，Stop 后验证 ResolveContext 返回 null，并直接调用 callback trampoline 验证其被忽略。此测试验证的是迟到回调入口的安全边界，不是实际网络变化事件。
+
+- Run 49076803649：迟到回调注册表实现与回归测试的 Windows/Linux CI（结果待核实）。
 
 ## 5. 后续加固与验证
 
