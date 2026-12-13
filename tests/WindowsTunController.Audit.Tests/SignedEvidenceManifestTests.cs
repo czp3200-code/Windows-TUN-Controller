@@ -287,6 +287,55 @@ public sealed class SignedEvidenceManifestTests
     }
 
 
+    [TestMethod]
+    public void Rejects_a_valid_signature_when_its_trusted_key_is_revoked()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(key);
+        var spki = key.ExportSubjectPublicKeyInfo();
+        var revokedRegistry = new TrustedEvidenceKeyRegistry(
+            new[]
+            {
+                new TrustedEvidencePublicKey(
+                    "test-key",
+                    Convert.ToBase64String(spki),
+                    Convert.ToHexString(SHA256.HashData(spki)),
+                    Revoked: true,
+                    RevokedAtUtc: DateTimeOffset.Parse("2026-12-13T09:00:00Z"))
+            });
+
+        // Even a signature whose claimed collection time predates revocation is denied:
+        // this implementation has no independently trusted timestamp to establish that fact.
+        Assert.IsFalse(manifest.Verify(Artifact, revokedRegistry));
+        Assert.IsTrue(revokedRegistry.IsRevoked("test-key"));
+        Assert.IsNull(revokedRegistry.ResolvePublicKey("test-key"));
+    }
+
+    [TestMethod]
+    public void Requires_consistent_key_revocation_metadata()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var spki = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Convert.FromBase64String(spki)));
+
+        Assert.ThrowsException<ArgumentException>(() => new TrustedEvidenceKeyRegistry(
+            new[]
+            {
+                new TrustedEvidencePublicKey("missing-revocation-time", spki, fingerprint, Revoked: true)
+            }));
+
+        Assert.ThrowsException<ArgumentException>(() => new TrustedEvidenceKeyRegistry(
+            new[]
+            {
+                new TrustedEvidencePublicKey(
+                    "active-with-revocation-time",
+                    spki,
+                    fingerprint,
+                    Revoked: false,
+                    RevokedAtUtc: DateTimeOffset.Parse("2026-12-13T09:00:00Z"))
+            }));
+    }
+
     private static TrustedEvidenceKeyRegistry CreateRegistry(string keyId, ECDsa key)
     {
         var spki = key.ExportSubjectPublicKeyInfo();
