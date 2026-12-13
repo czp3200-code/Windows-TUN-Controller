@@ -66,6 +66,8 @@ NetworkSnapshotDiffer 当前比较：
 
 - Run 49078262432（workflow watch-soak，提交 67cb2f6）：新增 Windows scheduled/manual 120 秒只读 watch soak。Windows Build 0 warnings/0 errors；watch 运行完整 120 秒，JSONL 1 条 baseline、0 条 diff、0 个通知信号；所有记录均成功解析，未修改系统网络配置。该结果验证了 2 分钟无变化窗口的稳定性，不代表真实网络变化事件已验证。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49078262432。
 
+- Run 49078940811（提交 e3f5605）：watch 在最终 Stop/drain/snapshot 后输出 `Network callback errors: 0`；若 callback error count 非零则返回失败状态。Windows Build 0 warnings/0 errors，Test 26 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/6 skipped/0 failed。Windows 只读 smoke：26 条 route/interface metric 关联、2 次 GetBestRoute2 成功、default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅 baseline，callback errors=0。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49078940811。
+
 当前 CI 证明有界 watch 启停、baseline JSONL、无变化窗口零误报和差异器回归；没有证明真实 route/interface 变化事件已被正确触发和处理。未人为修改系统网络状态来制造事件。
 
 ## 5. 未完成
