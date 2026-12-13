@@ -1,0 +1,58 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using WindowsTunController.Audit.Native;
+
+namespace WindowsTunController.Audit.Tests;
+
+[TestClass]
+public sealed class NativeNetworkDataCollectorTests
+{
+    [TestMethod]
+    public void Ipv4_sockaddr_bytes_are_projected_in_network_order()
+    {
+        var address = new NativeSockaddrInet
+        {
+            Family = IpHelperNativeMethods.AddressFamilyIpv4,
+            AddressOrFlowInfo = 0x0101A8C0
+        };
+
+        Assert.AreEqual("192.168.1.1", NativeNetworkDataCollector.ToIpAddress(address).ToString());
+    }
+
+    [TestMethod]
+    public void Ipv6_sockaddr_bytes_and_scope_are_projected()
+    {
+        var address = new NativeSockaddrInet
+        {
+            Family = IpHelperNativeMethods.AddressFamilyIpv6,
+            AddressPart0 = 0xB80D0120,
+            AddressPart1 = 0,
+            AddressPart2 = 0,
+            AddressPart3 = 0x01000000,
+            ScopeId = 0
+        };
+
+        Assert.AreEqual("2001:db8::1", NativeNetworkDataCollector.ToIpAddress(address).ToString());
+    }
+
+    [TestMethod]
+    public void Unsupported_sockaddr_family_is_not_silently_converted()
+    {
+        var address = new NativeSockaddrInet { Family = 0 };
+
+        Assert.ThrowsException<InvalidDataException>(
+            () => NativeNetworkDataCollector.ToIpAddress(address));
+    }
+
+    [TestMethod]
+    public void Combined_metric_is_route_offset_plus_interface_metric()
+    {
+        Assert.AreEqual((ulong)20, NativeNetworkDataCollector.ComputeCombinedMetric(12, 8));
+    }
+
+    [TestMethod]
+    public void Combined_metric_is_unknown_when_route_offset_is_unused_or_interface_metric_missing()
+    {
+        Assert.IsNull(NativeNetworkDataCollector.ComputeCombinedMetric(uint.MaxValue, 8));
+        Assert.IsNull(NativeNetworkDataCollector.ComputeCombinedMetric(12, null));
+    }
+}
