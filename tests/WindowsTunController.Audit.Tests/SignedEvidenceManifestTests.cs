@@ -162,7 +162,7 @@ public sealed class SignedEvidenceManifestTests
 
         Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
             Artifact, archive, runJson, jobJson,
-            artifactJson.Replace("owner", "attacker", StringComparison.Ordinal),
+            runJson.Replace("owner/repo", "attacker/repo", StringComparison.Ordinal),
             manifest, registry, "owner/repo", 12345, 451889513,
             ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
 
