@@ -21,6 +21,30 @@ public sealed class SignedEvidenceManifestTests
     }
 
     [TestMethod]
+    public void Requires_expected_repository_commit_and_workflow_provenance()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(key);
+
+        Assert.IsTrue(manifest.VerifyForExpectedProvenance(
+            Artifact, key, "owner/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40)));
+
+        Assert.IsFalse(manifest.VerifyForExpectedProvenance(
+            Artifact, key, "attacker/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40)));
+        Assert.IsFalse(manifest.VerifyForExpectedProvenance(
+            Artifact, key, "owner/repo", new string('c', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40)));
+        Assert.IsFalse(manifest.VerifyForExpectedProvenance(
+            Artifact, key, "owner/repo", new string('a', 40),
+            ".github/workflows/untrusted.yml", new string('b', 40)));
+        Assert.IsFalse(manifest.VerifyForExpectedProvenance(
+            Artifact, key, "owner/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('d', 40)));
+    }
+
+    [TestMethod]
     public void Rejects_artifact_byte_tampering()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
