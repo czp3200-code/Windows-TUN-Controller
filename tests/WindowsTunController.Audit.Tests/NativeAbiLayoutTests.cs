@@ -13,7 +13,18 @@ public sealed class NativeAbiLayoutTests
         EnsureX64();
 
         Assert.AreEqual(8, Marshal.SizeOf<NativeNetLuid>());
+        AssertOffset<NativeNetLuid>(nameof(NativeNetLuid.Value), 0);
+
         Assert.AreEqual(28, Marshal.SizeOf<NativeSockaddrInet>());
+        AssertOffset<NativeSockaddrInet>(nameof(NativeSockaddrInet.Family), 0);
+        AssertOffset<NativeSockaddrInet>(nameof(NativeSockaddrInet.Port), 2);
+        AssertOffset<NativeSockaddrInet>(nameof(NativeSockaddrInet.AddressOrFlowInfo), 4);
+        AssertOffset<NativeSockaddrInet>(nameof(NativeSockaddrInet.AddressPart0), 8);
+        AssertOffset<NativeSockaddrInet>(nameof(NativeSockaddrInet.AddressPart1), 12);
+        AssertOffset<NativeSockaddrInet>(nameof(NativeSockaddrInet.AddressPart2), 16);
+        AssertOffset<NativeSockaddrInet>(nameof(NativeSockaddrInet.AddressPart3), 20);
+        AssertOffset<NativeSockaddrInet>(nameof(NativeSockaddrInet.ScopeId), 24);
+
         Assert.AreEqual(32, Marshal.SizeOf<NativeIpAddressPrefix>());
         AssertOffset<NativeIpAddressPrefix>(nameof(NativeIpAddressPrefix.Prefix), 0);
         AssertOffset<NativeIpAddressPrefix>(nameof(NativeIpAddressPrefix.PrefixLength), 28);
