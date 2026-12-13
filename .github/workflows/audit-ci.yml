@@ -178,6 +178,23 @@ jobs:
             'No IPv4 default route found; non-loopback GetBestRoute2 diagnostic skipped.'
           }
 
+          $defaultRouteV6 = $snapshot.routes | Where-Object {
+            $_.addressFamily -eq 'ipv6' -and $_.destinationPrefix -eq '::/0' -and $_.interfaceIndex -gt 0
+          } | Select-Object -First 1
+          if ($null -ne $defaultRouteV6) {
+            $defaultRouteV6Path = Join-Path $env:RUNNER_TEMP 'windows-tun-controller-default-route-v6.json'
+            dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --interface-index $defaultRouteV6.interfaceIndex --best-route '2001:4860:4860::8888' --output $defaultRouteV6Path
+            $defaultRouteV6Snapshot = Get-Content $defaultRouteV6Path -Raw | ConvertFrom-Json
+            $defaultRouteV6Query = $defaultRouteV6Snapshot.bestRouteQueries | Where-Object { $_.destinationAddress -eq '2001:4860:4860::8888' } | Select-Object -First 1
+            if ($null -eq $defaultRouteV6Query) { throw 'GetBestRoute2 returned no result for the IPv6 default-route interface.' }
+            "IPv6 default-route interface index: $($defaultRouteV6.interfaceIndex); GetBestRoute2 status: $($defaultRouteV6Query.status); errorCode: $($defaultRouteV6Query.errorCode)"
+            if ($defaultRouteV6Query.status -ne 'collected') {
+              throw "GetBestRoute2 failed on the IPv6 default-route interface: status=$($defaultRouteV6Query.status), errorCode=$($defaultRouteV6Query.errorCode), errorMessage=$($defaultRouteV6Query.errorMessage)"
+            }
+          } else {
+            'No IPv6 default route found; IPv6 non-loopback GetBestRoute2 diagnostic skipped.'
+          }
+
           $watchPath = Join-Path $env:RUNNER_TEMP 'windows-tun-controller-watch.jsonl'
           dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --watch --watch-for-seconds 2 --output $watchPath
           $watchLines = @(Get-Content $watchPath)
