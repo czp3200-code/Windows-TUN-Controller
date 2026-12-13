@@ -136,13 +136,14 @@ Run 链接：
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
 - 详细设计：docs/P0-05-WATCH-AND-SNAPSHOT-DIFF.md
 
-### P0-06 本轮新增压力测试（CI 待验证）
+### P0-06 通知生命周期压力测试（已通过 Windows CI）
 - 提交 e1bcb3aea529bfe406f2f5669d824c6d2bd4fa22：新增 `Repeated_concurrent_cancellation_survives_gc_pressure` Windows 集成测试。
 - 测试执行 10 轮真实 IP Helper route/interface 通知注册；每轮强制 GC，等待 AF_UNSPEC 的 4 个初始通知，检查 callback error count，再由 4 个并发 Stop 调用竞争取消；断言所有调用最终 IsStopped，且只有一个调用实际完成两项 native cancellation。
 - 该测试不修改路由、DNS、接口或隧道状态；初始通知仅作为注册/回调生命周期证据，不冒充真实网络变化事件。
-- Run #111（49073550766）已由 push 触发；截至本次账本更新，Windows job 仍在 setup-dotnet 阶段，Linux Build/Test 已成功，Windows 结果待定。不得提前记为通过。
+- Run #111（49073550766）：Windows Build/Test/Smoke 全部成功；Windows Test 22 passed / 1 skipped / 0 failed；Linux Build/Test 成功。新增 10 轮 GC 压力下的并发 Stop 测试实际通过；ABI Probe 编译运行并上传 artifact；只读 smoke 检查 26 条 route/interface metric 关联，IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅产生 baseline，未观察到真实变化事件。
 - 代码提交：https://github.com/czp3200-code/Windows-TUN-Controller/commit/e1bcb3aea529bfe406f2f5669d824c6d2bd4fa22
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49073550766
+- 测试结论仅覆盖注册、初始回调、GC 压力、并发取消和只读采集；不能证明真实 route/interface 变化事件处理正确，也不构成 Windows 10/11 桌面验收。
 
 ## 8. 当前未完成项
 
