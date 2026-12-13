@@ -32,7 +32,8 @@ jobs:
           $watchOutput = @(& dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release --no-build -- --watch --watch-for-seconds 120 --output $watchPath 2>&1)
           $watchOutput | ForEach-Object { Write-Output $_ }
           if ($LASTEXITCODE -ne 0) { throw 'The bounded watch soak process failed.' }
-          if (-not ($watchOutput -contains 'Network callback errors: 0')) {
+          $watchOutputText = $watchOutput -join "`n"
+          if (-not $watchOutputText.Contains('Network callback errors: 0')) {
             throw 'The watch soak did not report zero notification callback errors.'
           }
 
