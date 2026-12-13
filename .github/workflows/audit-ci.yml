@@ -21,6 +21,24 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Configure MSVC developer environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile and run Windows SDK ABI probe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cl /nologo /std:c++20 /EHsc native/abi-probe/main.cpp /Fe:abi-probe.exe
+          if ($LASTEXITCODE -ne 0) { throw 'ABI probe compilation failed.' }
+          .\\abi-probe.exe | Tee-Object -FilePath abi-probe-output.txt
+          if ($LASTEXITCODE -ne 0) { throw 'ABI probe execution failed.' }
+      - name: Upload Windows SDK ABI probe evidence
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-sdk-abi-probe
+          path: abi-probe-output.txt
+          if-no-files-found: error
       - name: Restore
         run: dotnet restore tests/WindowsTunController.Audit.Tests/WindowsTunController.Audit.Tests.csproj
       - name: Build
