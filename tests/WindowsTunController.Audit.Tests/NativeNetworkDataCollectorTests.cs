@@ -35,6 +35,34 @@ public sealed class NativeNetworkDataCollectorTests
     }
 
     [TestMethod]
+    public void Route_prefix_length_validation_uses_family_specific_bounds()
+    {
+        NativeNetworkDataCollector.ValidatePrefixLength(
+            IpHelperNativeMethods.AddressFamilyIpv4,
+            0);
+        NativeNetworkDataCollector.ValidatePrefixLength(
+            IpHelperNativeMethods.AddressFamilyIpv4,
+            32);
+        NativeNetworkDataCollector.ValidatePrefixLength(
+            IpHelperNativeMethods.AddressFamilyIpv6,
+            0);
+        NativeNetworkDataCollector.ValidatePrefixLength(
+            IpHelperNativeMethods.AddressFamilyIpv6,
+            128);
+
+        Assert.ThrowsException<InvalidDataException>(
+            () => NativeNetworkDataCollector.ValidatePrefixLength(
+                IpHelperNativeMethods.AddressFamilyIpv4,
+                33));
+        Assert.ThrowsException<InvalidDataException>(
+            () => NativeNetworkDataCollector.ValidatePrefixLength(
+                IpHelperNativeMethods.AddressFamilyIpv6,
+                129));
+        Assert.ThrowsException<InvalidDataException>(
+            () => NativeNetworkDataCollector.ValidatePrefixLength(999, 0));
+    }
+
+    [TestMethod]
     public void Ipv6_link_local_scope_id_round_trips_through_sockaddr_inet()
     {
         var address = System.Net.IPAddress.Parse("fe80::1%42");
