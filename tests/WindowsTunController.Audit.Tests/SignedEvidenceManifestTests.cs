@@ -118,7 +118,7 @@ public sealed class SignedEvidenceManifestTests
             run_attempt = 1,
             workflow_id = 451889513L,
             path = ".github/workflows/audit-ci.yml",
-            event = "pull_request",
+            @event = "pull_request",
             status = "completed",
             conclusion = "success",
             head_sha = new string('a', 40),
