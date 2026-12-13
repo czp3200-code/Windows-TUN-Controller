@@ -130,6 +130,44 @@ public sealed class NetworkSnapshotDifferTests
         Assert.AreEqual(1, diff.Differences.Count(item => item.Kind == "snapshot" && item.Key == "schemaVersion"));
     }
 
+    [TestMethod]
+    public void Reports_non_fact_coverage_and_best_route_status_transitions_without_inventing_routes()
+    {
+        var statuses = new[]
+        {
+            "stale",
+            "missing",
+            "error",
+            "unsupported",
+            "not-implemented",
+            "empty",
+            "partial"
+        };
+        var previousCoverage = statuses
+            .Select((_, index) => new CapabilityStatus($"capability-{index}", "collected", "baseline"))
+            .ToArray();
+        var currentCoverage = statuses
+            .Select((status, index) => new CapabilityStatus($"capability-{index}", status, "updated"))
+            .ToArray();
+        var previousQuery = new BestRouteQuerySnapshot(
+            "203.0.113.9", "ipv4", "interface-luid+index", 1, 1,
+            "collected", "192.0.2.10", CreateRoute(5, 10), null, null);
+        var currentQuery = new BestRouteQuerySnapshot(
+            "203.0.113.9", "ipv4", "interface-luid+index", 1, 1,
+            "unsupported", null, null, null, "query unsupported");
+
+        var diff = NetworkSnapshotDiffer.Compare(
+            CreateSnapshot(coverage: previousCoverage, bestRouteQueries: [previousQuery]),
+            CreateSnapshot(coverage: currentCoverage, bestRouteQueries: [currentQuery]));
+
+        Assert.AreEqual(statuses.Length,
+            diff.Differences.Count(item => item.Kind == "coverage" && item.ChangeType == "changed"));
+        Assert.AreEqual(1,
+            diff.Differences.Count(item => item.Kind == "best-route-query" && item.ChangeType == "changed"));
+        Assert.AreEqual(0, diff.Differences.Count(item => item.Kind == "route"));
+        Assert.IsFalse(diff.Differences.Any(item => item.Kind == "route" && item.ChangeType == "added"));
+    }
+
     private static NetworkSnapshot CreateSnapshot(
         IReadOnlyList<NetworkAdapterSnapshot>? adapters = null,
         IReadOnlyList<IpRouteSnapshot>? routes = null,
