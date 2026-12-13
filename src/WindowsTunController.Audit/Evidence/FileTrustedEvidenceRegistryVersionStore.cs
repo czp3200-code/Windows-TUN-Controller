@@ -4,7 +4,10 @@ using System.Text;
 namespace WindowsTunController.Audit.Evidence;
 
 /// <summary>
-/// A durable, local compare-and-swap store for the trusted registry version floor.
+/// A persistent local compare-and-swap store for the trusted registry version floor.
+/// File contents are flushed before atomic replacement; this does not guarantee that
+/// the containing directory entry survives sudden power loss on every filesystem.
+/// File locking is supported on Windows and Linux; macOS is explicitly unsupported.
 /// The containing directory must be provisioned with verifier-only write access.
 /// This store detects missing/corrupt state and serializes cooperating processes, but
 /// a local file alone cannot prevent an administrator or storage-layer attacker from
@@ -75,6 +78,12 @@ public sealed class FileTrustedEvidenceRegistryVersionStore : ITrustedEvidenceRe
 
     private FileStream AcquireLock()
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            throw new PlatformNotSupportedException(
+                "The local trusted registry version store requires file locking, which is not supported on macOS.");
+        }
+
         var stream = new FileStream(_lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
         try
         {
