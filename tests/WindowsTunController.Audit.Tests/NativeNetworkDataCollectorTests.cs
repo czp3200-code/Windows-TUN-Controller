@@ -35,6 +35,20 @@ public sealed class NativeNetworkDataCollectorTests
     }
 
     [TestMethod]
+    public void Ipv6_link_local_scope_id_round_trips_through_sockaddr_inet()
+    {
+        var address = System.Net.IPAddress.Parse("fe80::1%42");
+
+        var native = NativeNetworkDataCollector.ToSockaddrInet(address);
+        var projected = NativeNetworkDataCollector.ToIpAddress(native);
+
+        Assert.AreEqual(IpHelperNativeMethods.AddressFamilyIpv6, native.Family);
+        Assert.AreEqual((uint)42, native.ScopeId);
+        Assert.AreEqual(42L, projected.ScopeId);
+        CollectionAssert.AreEqual(address.GetAddressBytes(), projected.GetAddressBytes());
+    }
+
+    [TestMethod]
     public void Unsupported_sockaddr_family_is_not_silently_converted()
     {
         var address = new NativeSockaddrInet { Family = 0 };
