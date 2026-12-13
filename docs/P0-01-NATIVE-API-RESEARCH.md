@@ -166,7 +166,7 @@ MIB_IPINTERFACE_ROW.ZoneIndices 实测长度为 16 个 ULONG（64 字节）。
 
 ### 4.6 当前结论
 
-ABI Probe 和 C# Marshal 布局合同测试的首轮验证已通过，可以进入只读原生 API wrapper 阶段。仍需遵守：API 返回成功且指针非空才解析；每个成功分配的表缓冲区必须在 try/finally 或 SafeHandle 生命周期中恰好释放一次；错误、空表、未实现、平台不支持分别表达；不调用任何路由/DNS/接口写入 API。当前尚未实现 GetIpForwardTable2 / GetIpInterfaceTable 路由采集，也没有 Windows 10/11 桌面实机证据。
+ABI Probe、C# Marshal 布局合同测试和首轮只读 GetIpForwardTable2 / GetIpInterfaceTable 采集均已完成 Windows runner 验证。后续继续遵守：API 返回成功且指针非空才解析；每个成功分配的表缓冲区必须在 SafeHandle 生命周期中恰好释放一次；错误、空表、未实现、平台不支持分别表达；不调用任何路由/DNS/接口写入 API。GetBestRoute2、网络变化通知、WFP 清单和 Windows 10/11 桌面实机验证仍未完成。
 
 
 ## 5. P0-02 首轮只读采集实现与真实验证
