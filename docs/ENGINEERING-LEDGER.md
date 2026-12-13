@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：czp3200-code/Windows-TUN-Controller
 分支：main
-本次账本更新前 HEAD：21274ff5f0d2f676e80cf90abb5cd516c2bd7fb9（账本提交后以 main 最新 HEAD 为准）
+本次账本更新前 HEAD：393e6f9bc669c11acfab36a81c53a4ced37bed49（账本提交后以 main 最新 HEAD 为准）
 
 ## 1. 产品边界（不可越过）
 
@@ -100,8 +100,9 @@ Run 链接：
 - Run 49066406901、49066711197、49066873218、49067054923：对多个接口查询 loopback 目标时，loopback interface index 1 成功，但 interface index 10/14 返回 ERROR_INVALID_PARAMETER (87)。已记录 LUID、Index、status 和 errorCode；不能擅自解释成 no-route。
 - Run 49067258508：使用 --interface-index 1 后，127.0.0.1 和 ::1 两个 GetBestRoute2 查询均成功；best-route-query coverage=collected。Windows Build/Test/Smoke Test 成功，Linux Build/Test 成功；snapshot SHA-256 1DD5FB43365340D67D3460048094779C0E8C90BA4EEABB3B624EC4C45CCA261A。
 - Run 49069395125：从真实 IPv4 default route 识别接口 index 14，并查询 8.8.8.8，GetBestRoute2 status=collected、errorCode 为空；Windows Test 19 passed/1 skipped，Linux Test 18 passed/2 skipped。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069395125。
+- Run 49069912893：再次验证 IPv4 default-route interface index 14 + 8.8.8.8 成功；runner 无 IPv6 default route，因此 IPv6 非 loopback 查询条件跳过；Windows/Linux Build/Test/Smoke 成功；snapshot SHA-256 A663ABABFAEC127A5558E3BF11A5A276C12187C05BE9EB102AB2FEFDCA877C1C。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069912893。
 - Run #58：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49067258508
-- ERROR_INVALID_PARAMETER (87) 在非 loopback 接口上的根因仍未解决；不宣称所有接口查询均通过。
+- loopback 目标在非 loopback 接口上返回 ERROR_INVALID_PARAMETER (87)；外部目标 8.8.8.8 在真实 default-route interface index 14 上成功。错误与目标/接口组合有关，未擅自归类为 no-route。
 
 
 ## 6. P0-04 网络变化通知注册与取消生命周期
@@ -129,6 +130,7 @@ Run 链接：
 - 修复：NetworkSnapshotDiffer 比较 route 时排除 AgeSeconds、ValidLifetimeSeconds、PreferredLifetimeSeconds；完整快照仍保留这些字段。新增计时字段变化不应触发状态差异的回归测试。
 - Run 49069139464：Windows Test 19 passed/1 skipped，Linux Test 18 passed/2 skipped；2 秒 watch 只输出 baseline（1 条 JSONL），没有通知信号和状态差异，说明无变化窗口不再产生 26 条路由误报；Windows smoke 成功。snapshot SHA-256 900151ABB535C7046A9D4F45E12C7870DE4C85D1559B4BABCB6D2081766E0AE9。
 - Run 49069395125：在 default-route interface index 14 上查询 8.8.8.8 成功；同轮 2 秒 watch 只输出 baseline（1 条 JSONL），无通知信号、无状态差异；Windows Test 19 passed/1 skipped，Linux Test 18 passed/2 skipped；snapshot SHA-256 16DB4B2231CD01682B66C8EC9F015D95DCD2BF09B03B6D67D7A30398BC68E6D1。
+- Run 49069912893：IPv4 default-route interface 查询成功；runner 无 IPv6 default route（条件跳过）；2 秒 watch JSONL 仍只有 baseline；Windows Test 21 passed/1 skipped，Linux Test 18 passed/4 skipped；snapshot SHA-256 A663ABABFAEC127A5558E3BF11A5A276C12187C05BE9EB102AB2FEFDCA877C1C。
 - Run：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069139464
 - Run 49068926544 的第二条 diff 已确认 signal count=0、state difference=26，均为 route 项；结合计时字段回归测试和 Run 49069139464 无变化窗口零差异结果，判定原差异器存在计时元数据误报。仍未捕获或验证真实 route/interface change event。
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
