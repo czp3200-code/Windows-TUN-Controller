@@ -234,6 +234,14 @@ static void RunWatch(
                 stop.ErrorMessage ?? "Network notification cancellation did not complete.");
         }
 
+        var finalSignals = DrainSignals(monitor);
+        if (finalSignals.Count > 0)
+        {
+            var finalSnapshot = collector.Collect(bestRouteDestinations, bestRouteInterfaceIndex);
+            var finalDiff = NetworkSnapshotDiffer.Compare(previous, finalSnapshot, finalSignals);
+            WriteRecord(writer, new { type = "diff", diff = finalDiff }, jsonOptions);
+        }
+
         Console.Error.WriteLine("Read-only network watch stopped.");
     }
     finally
