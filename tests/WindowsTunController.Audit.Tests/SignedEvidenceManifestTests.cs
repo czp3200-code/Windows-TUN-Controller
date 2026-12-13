@@ -72,6 +72,18 @@ public sealed class SignedEvidenceManifestTests
             "windows-2025", "evidence.zip", started, ended, "test-key", key));
     }
 
+    [TestMethod]
+    public void Rejects_non_256_bit_signing_keys()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var started = DateTimeOffset.Parse("2026-12-13T10:00:00Z");
+
+        Assert.ThrowsException<ArgumentException>(() => SignedEvidenceManifest.Create(
+            Artifact, "owner/repo", new string('a', 40), ".github/workflows/audit-ci.yml",
+            new string('b', 40), 9001, 1, "build-and-test / windows-latest",
+            "windows-2025", "evidence.zip", started, started.AddSeconds(1), "test-key", key));
+    }
+
     private static SignedEvidenceManifest CreateManifest(ECDsa key)
     {
         var started = DateTimeOffset.Parse("2026-12-13T10:00:00Z");
