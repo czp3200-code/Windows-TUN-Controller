@@ -22,7 +22,11 @@ internal sealed class NativeNetworkDataCollector
             {
                 new CapabilityStatus("ipv4-ipv6-routes", "unsupported", "The native ABI has only been verified for x64."),
                 new CapabilityStatus("ipv4-interface-metrics", "unsupported", "The native ABI has only been verified for x64."),
-                new CapabilityStatus("ipv6-interface-metrics", "unsupported", "The native ABI has only been verified for x64.")
+                new CapabilityStatus("ipv6-interface-metrics", "unsupported", "The native ABI has only been verified for x64."),
+                new CapabilityStatus(
+                    "best-route-query",
+                    bestRouteDestinations is { Count: > 0 } ? "unsupported" : "not-requested",
+                    "The native ABI has only been verified for x64.")
             };
 
             return new NativeNetworkDataSnapshot([], [], [], unsupported, []);
