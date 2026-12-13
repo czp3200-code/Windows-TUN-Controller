@@ -30,6 +30,16 @@ public sealed class TrustedEvidenceKeyRegistry : ITrustedEvidenceKeyResolver
             ArgumentException.ThrowIfNullOrWhiteSpace(entry.KeyId);
             ArgumentException.ThrowIfNullOrWhiteSpace(entry.SubjectPublicKeyInfoBase64);
             ArgumentException.ThrowIfNullOrWhiteSpace(entry.Sha256Fingerprint);
+            if (!string.Equals(entry.KeyId, entry.KeyId.Trim(), StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Key identifiers must not contain leading or trailing whitespace.", nameof(keys));
+            }
+
+            if (entry.Sha256Fingerprint.Length != 64 ||
+                !entry.Sha256Fingerprint.All(Uri.IsHexDigit))
+            {
+                throw new ArgumentException("Public key fingerprint must be a 64-character SHA-256 hexadecimal value.", nameof(keys));
+            }
 
             byte[] encoded;
             try
@@ -51,7 +61,10 @@ public sealed class TrustedEvidenceKeyRegistry : ITrustedEvidenceKeyResolver
             try
             {
                 key.ImportSubjectPublicKeyInfo(encoded, out var bytesRead);
-                if (bytesRead != encoded.Length || !IsNistP256(key))
+                var canonicalEncoding = key.ExportSubjectPublicKeyInfo();
+                if (bytesRead != encoded.Length ||
+                    !CryptographicOperations.FixedTimeEquals(canonicalEncoding, encoded) ||
+                    !IsNistP256(key))
                 {
                     throw new ArgumentException($"Key '{entry.KeyId}' is not a canonical NIST P-256 public key.", nameof(keys));
                 }
