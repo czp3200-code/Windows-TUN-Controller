@@ -92,6 +92,27 @@ jobs:
                 [uint32]$query.bestRoute.interfaceIndex -ne [uint32]$query.interfaceIndex) {
               throw "GetBestRoute2 returned a route outside its requested interface constraint."
             }
+            $selectedPrefixParts = $query.bestRoute.destinationPrefix.Split('/')
+            if ($selectedPrefixParts.Count -ne 2) { throw "Malformed selected route prefix: $($query.bestRoute.destinationPrefix)" }
+            $selectedDestination = [System.Net.IPAddress]::Parse($selectedPrefixParts[0])
+            $selectedNextHop = [System.Net.IPAddress]::Parse($query.bestRoute.nextHop)
+            if ($selectedDestination.AddressFamily -ne $destinationAddress.AddressFamily -or
+                $selectedNextHop.AddressFamily -ne $destinationAddress.AddressFamily) {
+              throw "GetBestRoute2 selected route address family mismatch for $($query.destinationAddress)"
+            }
+            $selectedPrefixLength = [int]$selectedPrefixParts[1]
+            $selectedMaxPrefix = if ($query.addressFamily -eq 'ipv4') { 32 } else { 128 }
+            if ($selectedPrefixLength -lt 0 -or $selectedPrefixLength -gt $selectedMaxPrefix) {
+              throw "Invalid GetBestRoute2 selected prefix length: $($query.bestRoute.destinationPrefix)"
+            }
+            if ([uint64]$query.bestRoute.routeMetricOffset -eq 4294967295 -or $null -eq $query.bestRoute.interfaceMetric) {
+              if ($null -ne $query.bestRoute.combinedMetric) { throw 'Unexpected combined metric in GetBestRoute2 result.' }
+            } else {
+              $expectedSelectedMetric = [uint64]$query.bestRoute.routeMetricOffset + [uint64]$query.bestRoute.interfaceMetric
+              if ($null -eq $query.bestRoute.combinedMetric -or [uint64]$query.bestRoute.combinedMetric -ne $expectedSelectedMetric) {
+                throw 'GetBestRoute2 combined metric mismatch.'
+              }
+            }
           }
           $metricKeys = @{}
           foreach ($metric in $snapshot.interfaceMetrics) {
@@ -134,4 +155,6 @@ jobs:
           $snapshot.interfaceMetrics | Group-Object addressFamily | Select-Object Name, Count | Format-Table -AutoSize
           "Routes with matching interface metric: $joinedMetricCount"
           "GetBestRoute2 successful queries: $(@($snapshot.bestRouteQueries | Where-Object { $_.status -eq 'collected' }).Count)"
+          'GetBestRoute2 outcomes by destination and status:'
+          $snapshot.bestRouteQueries | Group-Object destinationAddress, status | Select-Object Name, Count | Format-Table -AutoSize
           Get-FileHash -Algorithm SHA256 $snapshotPath | Format-List
