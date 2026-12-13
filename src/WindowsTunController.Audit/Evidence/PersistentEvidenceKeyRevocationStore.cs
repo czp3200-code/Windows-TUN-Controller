@@ -9,10 +9,16 @@ namespace WindowsTunController.Audit.Evidence;
 /// Implementations must provide atomic compare-and-advance semantics backed by a
 /// trust domain that an attacker cannot roll back together with the local journal.
 /// </summary>
+public sealed record EvidenceRevocationAnchorState(long Sequence, string JournalHash);
+
 public interface IEvidenceRevocationHighWaterAnchor
 {
-    long ReadSequence();
-    bool TryAdvance(long expectedCurrentSequence, long newSequence);
+    EvidenceRevocationAnchorState ReadState();
+    bool TryAdvance(
+        long expectedCurrentSequence,
+        string expectedCurrentHash,
+        long newSequence,
+        string newHash);
 }
 
 /// <summary>
@@ -29,24 +35,37 @@ public static class EvidenceRevocationAnchorValidation
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(anchor);
 
-        var localSequence = store.GetHighWaterSequence();
-        var anchoredSequence = anchor.ReadSequence();
-        if (anchoredSequence < 0 || localSequence < anchoredSequence)
+        var local = store.GetAnchorState();
+        var anchored = anchor.ReadState();
+        if (anchored.Sequence < 0 ||
+            !IsValidHash(anchored.JournalHash) ||
+            local.Sequence < anchored.Sequence)
         {
             return false;
         }
 
-        if (localSequence == anchoredSequence)
+        if (local.Sequence == anchored.Sequence)
         {
-            return true;
+            return string.Equals(local.JournalHash, anchored.JournalHash, StringComparison.Ordinal);
         }
 
-        if (anchor.TryAdvance(anchoredSequence, localSequence))
+        if (anchor.TryAdvance(
+            anchored.Sequence,
+            anchored.JournalHash,
+            local.Sequence,
+            local.JournalHash))
         {
-            return anchor.ReadSequence() == localSequence;
+            var confirmed = anchor.ReadState();
+            return confirmed.Sequence == local.Sequence &&
+                string.Equals(confirmed.JournalHash, local.JournalHash, StringComparison.Ordinal);
         }
 
-        return anchor.ReadSequence() == localSequence;
+        var afterRace = anchor.ReadState();
+        return afterRace.Sequence == local.Sequence &&
+            string.Equals(afterRace.JournalHash, local.JournalHash, StringComparison.Ordinal);
+
+        static bool IsValidHash(string value) =>
+            value is { Length: 64 } && value.All(Uri.IsHexDigit);
     }
 }
 
@@ -76,10 +95,13 @@ public sealed class PersistentEvidenceKeyRevocationStore
         Directory.CreateDirectory(Path.GetDirectoryName(_journalPath)!);
     }
 
-    public long GetHighWaterSequence()
+    public long GetHighWaterSequence() => GetAnchorState().Sequence;
+
+    public EvidenceRevocationAnchorState GetAnchorState()
     {
         using var heldLock = AcquireLock();
-        return ReadState().Sequence;
+        var state = ReadState();
+        return new EvidenceRevocationAnchorState(state.Sequence, state.LastHash);
     }
 
     public bool IsRevoked(string keyId)
