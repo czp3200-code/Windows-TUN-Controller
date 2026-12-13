@@ -187,7 +187,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
                 Volatile.Read(ref _routeNotificationHandle) == IntPtr.Zero &&
                 Volatile.Read(ref _interfaceNotificationHandle) == IntPtr.Zero;
 
-            if (stopped && Interlocked.Exchange(ref _contextDisposed, 1) == 0)
+            if (stopped && Volatile.Read(ref _contextDisposed) == 0)
             {
                 // Stop new callback entries, then wait for callbacks that already acquired
                 // a lease before disposing callback-owned synchronization objects.
@@ -213,6 +213,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
                 }
 
                 _context.Dispose();
+                Volatile.Write(ref _contextDisposed, 1);
             }
 
             return new NetworkChangeStopResult(
