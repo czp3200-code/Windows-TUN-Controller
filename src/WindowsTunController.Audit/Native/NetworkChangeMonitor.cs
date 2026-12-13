@@ -118,6 +118,8 @@ internal sealed class NetworkChangeMonitor : IDisposable
     internal bool WaitForInitialNotifications(TimeSpan timeout) =>
         _context.WaitForInitialNotifications(timeout);
 
+    internal bool WaitForChange(TimeSpan timeout) => _context.WaitForChange(timeout);
+
     internal IReadOnlyList<NetworkChangeEvent> DrainEvents()
     {
         var events = new List<NetworkChangeEvent>();
@@ -347,6 +349,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
     private sealed class CallbackContext : IDisposable
     {
         private readonly ManualResetEventSlim _initialNotificationsReceived = new(false);
+        private readonly AutoResetEvent _changeAvailable = new(false);
         private int _initialNotificationsRemaining;
         private int _initialNotificationsRequested;
         private int _stopping;
@@ -367,6 +370,14 @@ internal sealed class NetworkChangeMonitor : IDisposable
             Volatile.Read(ref _initialNotificationsRequested) != 0 &&
             _initialNotificationsReceived.Wait(timeout);
 
+        internal bool WaitForChange(TimeSpan timeout) => _changeAvailable.WaitOne(timeout);
+
+        internal void Enqueue(NetworkChangeEvent changeEvent)
+        {
+            Events.Enqueue(changeEvent);
+            _changeAvailable.Set();
+        }
+
         internal void MarkInitialNotificationReceived()
         {
             if (Volatile.Read(ref _initialNotificationsRequested) == 0)
@@ -383,7 +394,11 @@ internal sealed class NetworkChangeMonitor : IDisposable
         internal void MarkStopping() => Volatile.Write(ref _stopping, 1);
         internal void RecordCallbackError() => Interlocked.Increment(ref _callbackErrorCount);
 
-        public void Dispose() => _initialNotificationsReceived.Dispose();
+        public void Dispose()
+        {
+            _initialNotificationsReceived.Dispose();
+            _changeAvailable.Dispose();
+        }
     }
 }
 
