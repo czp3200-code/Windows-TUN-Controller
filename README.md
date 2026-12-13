@@ -27,6 +27,7 @@ P0-01 正在实施：已建立只读网络适配器、地址、网关和 DNS 配
 
 ```powershell
 dotnet build src/WindowsTunController.Audit/WindowsTunController.Audit.csproj
+dotnet test tests/WindowsTunController.Audit.Tests/WindowsTunController.Audit.Tests.csproj
 dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --help
 dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj
 dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --output .\artifacts\snapshot.json
