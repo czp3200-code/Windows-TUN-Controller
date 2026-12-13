@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：czp3200-code/Windows-TUN-Controller
 分支：main
-本次账本更新前 HEAD：760bdde4b55d5e2aea25ea80ab0202320bc8633f（账本提交后以 main 最新 HEAD 为准）
+本次账本更新前 HEAD：e2492cbfeedab07f277e60bd54daa38e47f5b4aa（账本提交后以 main 最新 HEAD 为准）
 
 ## 1. 产品边界（不可越过）
 
@@ -127,6 +127,7 @@ Run 链接：
 - 追查 Run 49068926544 的 diff：signal count=0、route changed=26。原因是 route age/lifetime 计时字段随时间变化，被错误计入配置差异。
 - 修复：NetworkSnapshotDiffer 比较 route 时排除 AgeSeconds、ValidLifetimeSeconds、PreferredLifetimeSeconds；完整快照仍保留这些字段。新增计时字段变化不应触发状态差异的回归测试。
 - Run 49069139464：Windows Test 19 passed/1 skipped，Linux Test 18 passed/2 skipped；2 秒 watch 只输出 baseline（1 条 JSONL），没有通知信号和状态差异，说明无变化窗口不再产生 26 条路由误报；Windows smoke 成功。snapshot SHA-256 900151ABB535C7046A9D4F45E12C7870DE4C85D1559B4BABCB6D2081766E0AE9。
+- Run 49069395125：在 default-route interface index 14 上查询 8.8.8.8 成功；同轮 2 秒 watch 只输出 baseline（1 条 JSONL），无通知信号、无状态差异；Windows Test 19 passed/1 skipped，Linux Test 18 passed/2 skipped；snapshot SHA-256 16DB4B2231CD01682B66C8EC9F015D95DCD2BF09B03B6D67D7A30398BC68E6D1。
 - Run：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069139464
 - Run 49068926544 的第二条 diff 已确认 signal count=0、state difference=26，均为 route 项；结合计时字段回归测试和 Run 49069139464 无变化窗口零差异结果，判定原差异器存在计时元数据误报。仍未捕获或验证真实 route/interface change event。
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
