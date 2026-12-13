@@ -50,6 +50,60 @@ public sealed class NetworkChangeMonitorTests
         Assert.AreEqual((uint)0, stop.InterfaceCancelStatus);
     }
 
+
+    [TestMethod]
+    public void Repeated_registration_and_cancellation_cycles_complete()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        for (var cycle = 0; cycle < 3; cycle++)
+        {
+            using var monitor = new NetworkChangeMonitor();
+            monitor.Start(requestInitialNotifications: true);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.IsTrue(
+                monitor.WaitForInitialNotifications(TimeSpan.FromSeconds(10)),
+                $"Initial callbacks were not received in cycle {cycle}.");
+
+            var stop = monitor.Stop();
+            Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+            Assert.AreEqual((uint)0, stop.RouteCancelStatus);
+            Assert.AreEqual((uint)0, stop.InterfaceCancelStatus);
+        }
+    }
+
+    [TestMethod]
+    public void Concurrent_stop_calls_are_idempotent()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start(requestInitialNotifications: true);
+        Assert.IsTrue(monitor.WaitForInitialNotifications(TimeSpan.FromSeconds(10)));
+
+        var stopTasks = Enumerable.Range(0, 4)
+            .Select(_ => Task.Run(monitor.Stop))
+            .ToArray();
+        Task.WaitAll(stopTasks);
+
+        var results = stopTasks.Select(task => task.Result).ToArray();
+        Assert.IsTrue(results.All(result => result.IsStopped));
+        Assert.AreEqual(
+            1,
+            results.Count(result => result.RouteCancelStatus == 0 && result.InterfaceCancelStatus == 0),
+            "Exactly one caller should perform both native cancellations.");
+    }
+
     [TestMethod]
     public void Monitor_rejects_a_second_start()
     {
