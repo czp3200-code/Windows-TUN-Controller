@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：czp3200-code/Windows-TUN-Controller
 分支：main
-本次账本更新前 HEAD：f13200615ebb4681f8a9421de8e0ee162a19bdb9（账本提交后以 main 最新 HEAD 为准）
+本次账本更新前 HEAD：f74f4bb4d01024e42972ec851cddfb530f87d111（账本提交后以 main 最新 HEAD 为准）
 
 ## 1. 产品边界（不可越过）
 
@@ -123,6 +123,10 @@ Run 链接：
 - 停止时先取消两项通知，再排空最终事件并采集最终快照，避免停止竞态下遗漏最后状态差异。
 - Run 49068535645：Windows Build/Test/Smoke 成功，Windows Test 18 passed/1 skipped；Linux Test 17 passed/2 skipped。覆盖 NetworkSnapshotDiffer 单测和 callback 队列唤醒。
 - Run 49068753888：Windows Build/Test/Smoke 成功，Windows Test 18 passed/1 skipped；Linux Test 17 passed/2 skipped；2 秒有界 watch 成功启动、停止，JSONL 解析有效，共 2 条记录（baseline + diff）；snapshot SHA-256 F280129641D86BAE2BC9C5145362E1CCA8CAE50246D3154D7EE9629031BED2EA。
+- 追查 Run 49068926544 的 diff：signal count=0、route changed=26。原因是 route age/lifetime 计时字段随时间变化，被错误计入配置差异。
+- 修复：NetworkSnapshotDiffer 比较 route 时排除 AgeSeconds、ValidLifetimeSeconds、PreferredLifetimeSeconds；完整快照仍保留这些字段。新增计时字段变化不应触发状态差异的回归测试。
+- Run 49069139464：Windows Test 19 passed/1 skipped，Linux Test 18 passed/2 skipped；2 秒 watch 只输出 baseline（1 条 JSONL），没有通知信号和状态差异，说明无变化窗口不再产生 26 条路由误报；Windows smoke 成功。snapshot SHA-256 900151ABB535C7046A9D4F45E12C7870DE4C85D1559B4BABCB6D2081766E0AE9。
+- Run：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069139464
 - Watch 的第二条 diff 记录尚未有详细信号/差异摘要，不能宣称它证明了真实网络变化事件。后续 CI 将记录 signal count 和 state difference count，以区分自然系统事件与其他状态变化。
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
 - 详细设计：docs/P0-05-WATCH-AND-SNAPSHOT-DIFF.md
@@ -130,7 +134,7 @@ Run 链接：
 ## 8. 当前未完成项
 
 - GetBestRoute2 已有首轮按接口约束实现；查询结果不是全系统唯一选路。部分非 loopback 接口查询仍返回 ERROR_INVALID_PARAMETER (87)，根因未明。
-- NetworkChangeMonitor 已接入 watch 模式和快照差异；有界 watch 启停已通过 CI。第二条 diff 记录的信号/差异原因仍待分析；真实 route/interface change event 尚未在自然网络变化或第三方 VPN/TUN 启停中验证。
+- NetworkChangeMonitor 已接入 watch 模式和快照差异；有界 watch 启停已通过 CI。route 计时字段误报已修复；真实 route/interface change event 尚未在自然网络变化或第三方 VPN/TUN 启停中验证。
 - WFP 只读枚举。
 - 长期 watch 稳定性、突发/重复通知压力测试和真实网络事件证据；当前 diff 只报告事实差异，不做冲突语义判断。
 - Windows 10/11 桌面实机测试；GitHub runner 是 Windows Server 2025，不能冒充桌面验收。
@@ -139,7 +143,7 @@ Run 链接：
 
 ## 9. 下一项唯一接续任务
 
-P0-06：追查 Run 49068753888 的第二条 watch diff 记录，先在 CI 输出 signal count、source、notification type 和 state-difference kind/count；判断是否为真实 route/interface notification、runner 自然网络变化或仅状态采集差异。随后增加长时间/重复通知/关闭竞态测试，并在不主动修改系统网络状态的前提下收集自然变化证据。不得把初始通知当成实际变化，也不得宣称 Windows 10/11 桌面验收完成。
+P0-06：验证真实 route/interface change event 的处理准确性，并加强 watch 长时间运行、重复/突发通知和关闭竞态测试。当前 CI 已证明无变化窗口不会因 route age/lifetime 计时字段产生误报；尚未证明自然网络变化或第三方 VPN/TUN 启停会产生正确信号和差异。不得主动修改系统网络状态来制造测试事件；不得把初始通知当成实际变化，也不得宣称 Windows 10/11 桌面验收完成。
 
 ## 10. 协作规则
 
