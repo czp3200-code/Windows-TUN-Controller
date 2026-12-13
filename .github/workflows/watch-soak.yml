@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - .github/workflows/watch-soak.yml
+      - src/WindowsTunController.Audit/Native/NetworkChangeMonitor.cs
+      - src/WindowsTunController.Audit/Native/NativeNetworkDataCollector.cs
+      - src/WindowsTunController.Audit/Program.cs
+      - src/WindowsTunController.Audit/NetworkSnapshotCollector.cs
+      - src/WindowsTunController.Audit/NetworkSnapshotDiffer.cs
   workflow_dispatch:
   schedule:
     - cron: "0 7 * * *"
@@ -29,10 +34,12 @@ jobs:
         shell: pwsh
         run: |
           $watchPath = Join-Path $env:RUNNER_TEMP 'windows-tun-controller-watch-soak.jsonl'
+          $logPath = Join-Path $env:RUNNER_TEMP 'windows-tun-controller-watch-soak.log'
           $watchOutput = @(& dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release --no-build -- --watch --watch-for-seconds 120 --output $watchPath 2>&1)
           $watchOutput | ForEach-Object { Write-Output $_ }
-          if ($LASTEXITCODE -ne 0) { throw 'The bounded watch soak process failed.' }
           $watchOutputText = $watchOutput -join "`n"
+          Set-Content -Path $logPath -Value $watchOutputText -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw 'The bounded watch soak process failed.' }
           if (-not $watchOutputText.Contains('Network callback errors: 0')) {
             throw 'The watch soak did not report zero notification callback errors.'
           }
@@ -65,3 +72,13 @@ jobs:
           "Diff records: $diffRecords"
           "Notification signals: $signalCount"
           'No system network configuration was modified.'
+      - name: Upload watch soak logs and JSONL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-watch-soak-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/windows-tun-controller-watch-soak.jsonl
+            ${{ runner.temp }}/windows-tun-controller-watch-soak.log
+          if-no-files-found: warn
+          retention-days: 14
