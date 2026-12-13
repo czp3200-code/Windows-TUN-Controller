@@ -25,7 +25,7 @@ internal sealed class NativeNetworkDataCollector
                 new CapabilityStatus("ipv6-interface-metrics", "unsupported", "The native ABI has only been verified for x64.")
             };
 
-            return new NativeNetworkDataSnapshot([], [], unsupported, []);
+            return new NativeNetworkDataSnapshot([], [], [], unsupported, []);
         }
 
         var errors = new List<CollectionError>();
