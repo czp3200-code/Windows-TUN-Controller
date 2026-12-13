@@ -172,6 +172,21 @@ public sealed class NetworkChangeMonitorTests
         var handle = (GCHandle)handleField.GetValue(monitor)!;
         var callerContext = GCHandle.ToIntPtr(handle);
 
+        var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnRouteChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        var interfaceCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnInterfaceChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(routeCallback);
+        Assert.IsNotNull(interfaceCallback);
+        routeCallback.Invoke(null, [callerContext, IntPtr.Zero, 0]);
+        interfaceCallback.Invoke(null, [callerContext, IntPtr.Zero, 0]);
+        var callbackEvents = monitor.DrainEvents();
+        Assert.AreEqual(2, callbackEvents.Count);
+        Assert.AreEqual(1, callbackEvents.Count(item => item.Source == "route"));
+        Assert.AreEqual(1, callbackEvents.Count(item => item.Source == "interface"));
+
         var resolveContext = typeof(NetworkChangeMonitor).GetMethod(
             "ResolveContext",
             BindingFlags.Static | BindingFlags.NonPublic);
@@ -204,20 +219,19 @@ public sealed class NetworkChangeMonitorTests
         exitCallback.Invoke(callbackContext, null);
         Assert.IsTrue(drainTask.Wait(TimeSpan.FromSeconds(10)), "Callback drain did not finish after the lease exited.");
 
-        var stop = monitor.Stop();
+        var stopTask = Task.Run(monitor.Stop);
+        if (!stopTask.Wait(TimeSpan.FromSeconds(5)))
+        {
+            // Recover one leaked callback lease so a regression fails without hanging disposal.
+            exitCallback.Invoke(callbackContext, null);
+        }
+
+        Assert.IsTrue(stopTask.Wait(TimeSpan.FromSeconds(5)), "Stop did not finish after callback leases drained.");
+        var stop = stopTask.Result;
         Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
         Assert.IsNull(resolveContext.Invoke(null, [callerContext]));
 
-        var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
-            "OnRouteChange",
-            BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.IsNotNull(routeCallback);
         routeCallback.Invoke(null, [callerContext, IntPtr.Zero, 0]);
-
-        var interfaceCallback = typeof(NetworkChangeMonitor).GetMethod(
-            "OnInterfaceChange",
-            BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.IsNotNull(interfaceCallback);
         interfaceCallback.Invoke(null, [callerContext, IntPtr.Zero, 0]);
         Assert.AreEqual(0, monitor.CallbackErrorCount);
     }
