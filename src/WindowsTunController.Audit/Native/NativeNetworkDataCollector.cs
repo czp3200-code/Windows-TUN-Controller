@@ -9,7 +9,7 @@ namespace WindowsTunController.Audit.Native;
 
 internal sealed class NativeNetworkDataCollector
 {
-    internal NativeNetworkDataSnapshot Collect(IReadOnlyList<IPAddress>? bestRouteDestinations = null)
+    internal NativeNetworkDataSnapshot Collect(IReadOnlyList<IPAddress>? bestRouteDestinations = null, uint? bestRouteInterfaceIndex = null)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -55,6 +55,7 @@ internal sealed class NativeNetworkDataCollector
         var bestRouteQueries = QueryBestRoutes(
             bestRouteDestinations,
             interfaceMetrics,
+            bestRouteInterfaceIndex,
             out var bestRouteCoverage,
             out var bestRouteErrors);
         errors.AddRange(bestRouteErrors);
@@ -257,6 +258,7 @@ internal sealed class NativeNetworkDataCollector
     private static IReadOnlyList<BestRouteQuerySnapshot> QueryBestRoutes(
         IReadOnlyList<IPAddress>? destinations,
         IReadOnlyList<IpInterfaceMetricSnapshot> interfaces,
+        uint? interfaceIndexFilter,
         out CapabilityStatus coverage,
         out List<CollectionError> errors)
     {
@@ -278,7 +280,8 @@ internal sealed class NativeNetworkDataCollector
             };
 
             var familyInterfaces = interfaces
-                .Where(item => item.AddressFamily == familyName)
+                .Where(item => item.AddressFamily == familyName &&
+                    (interfaceIndexFilter is null || item.InterfaceIndex == interfaceIndexFilter.Value))
                 .ToArray();
 
             if (familyInterfaces.Length == 0)
