@@ -102,6 +102,12 @@ int main()
     std::printf("array.MIB_IPINTERFACE_ROW.stride=%zu\n", sizeof(MIB_IPINTERFACE_ROW));
     static_assert(offsetof(MIB_IPINTERFACE_TABLE, Table) + sizeof(MIB_IPINTERFACE_ROW) == sizeof(MIB_IPINTERFACE_TABLE));
     PRINT_TYPE(NL_INTERFACE_OFFLOAD_ROD);
+    PRINT_TYPE(NL_ROUTE_PROTOCOL);
+    PRINT_TYPE(NL_ROUTE_ORIGIN);
+    PRINT_TYPE(NL_ROUTER_DISCOVERY_BEHAVIOR);
+    PRINT_TYPE(NL_LINK_LOCAL_ADDRESS_BEHAVIOR);
+    std::printf("MIB_IPINTERFACE_ROW.ZoneIndices.count=%zu\n",
+        sizeof(((MIB_IPINTERFACE_ROW*)nullptr)->ZoneIndices) / sizeof(ULONG));
 
     return 0;
 }
