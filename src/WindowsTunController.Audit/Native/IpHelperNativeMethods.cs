@@ -16,6 +16,16 @@ internal static class IpHelperNativeMethods
     internal static extern uint GetIpInterfaceTable(ushort family, out IntPtr table);
 
     [DllImport("iphlpapi.dll", ExactSpelling = true)]
+    internal static extern uint GetBestRoute2(
+        IntPtr interfaceLuid,
+        uint interfaceIndex,
+        IntPtr sourceAddress,
+        ref NativeSockaddrInet destinationAddress,
+        uint addressSortOptions,
+        out NativeMibIpForwardRow2 bestRoute,
+        out NativeSockaddrInet bestSourceAddress);
+
+    [DllImport("iphlpapi.dll", ExactSpelling = true)]
     internal static extern void FreeMibTable(IntPtr memory);
 }
 
