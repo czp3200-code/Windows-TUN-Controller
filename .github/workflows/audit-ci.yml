@@ -50,7 +50,7 @@ jobs:
         shell: pwsh
         run: |
           $snapshotPath = Join-Path $env:RUNNER_TEMP 'windows-tun-controller-snapshot.json'
-          dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --output $snapshotPath
+          dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --output $snapshotPath --best-route 127.0.0.1 --best-route ::1
           $snapshot = Get-Content -Raw $snapshotPath | ConvertFrom-Json
           if ($snapshot.schemaVersion -ne 1) { throw 'Unexpected snapshot schema version.' }
           if (-not ($snapshot.coverage | Where-Object { $_.capability -eq 'network-adapters' -and $_.status -eq 'collected' })) {
@@ -68,6 +68,30 @@ jobs:
           }
           if ($routeCoverage.status -eq 'collected' -and $snapshot.routes.Count -eq 0) {
             throw 'Route coverage says collected but the route list is empty.'
+          }
+          $bestRouteCoverage = $snapshot.coverage | Where-Object { $_.capability -eq 'best-route-query' }
+          if (-not $bestRouteCoverage -or $bestRouteCoverage.status -notin @('collected', 'partial')) {
+            throw "Best-route query coverage did not return collected/partial: $($bestRouteCoverage.status)"
+          }
+          foreach ($destination in @('127.0.0.1', '::1')) {
+            $bestRouteMatches = @($snapshot.bestRouteQueries | Where-Object {
+              $_.destinationAddress -eq $destination -and $_.status -eq 'collected'
+            })
+            if ($bestRouteMatches.Count -eq 0) {
+              throw "GetBestRoute2 did not return a successful interface-constrained query for $destination"
+            }
+          }
+          foreach ($query in $snapshot.bestRouteQueries | Where-Object { $_.status -eq 'collected' }) {
+            $destinationAddress = [System.Net.IPAddress]::Parse($query.destinationAddress)
+            $bestSourceAddress = [System.Net.IPAddress]::Parse($query.bestSourceAddress)
+            if ($destinationAddress.AddressFamily -ne $bestSourceAddress.AddressFamily) {
+              throw "GetBestRoute2 best source address family mismatch for $($query.destinationAddress)"
+            }
+            if ($query.selectionScope -ne 'interface-index' -or
+                [uint64]$query.bestRoute.interfaceLuid -ne [uint64]$query.interfaceLuid -or
+                [uint32]$query.bestRoute.interfaceIndex -ne [uint32]$query.interfaceIndex) {
+              throw "GetBestRoute2 returned a route outside its requested interface constraint."
+            }
           }
           $metricKeys = @{}
           foreach ($metric in $snapshot.interfaceMetrics) {
@@ -109,4 +133,5 @@ jobs:
           'Interface metric counts by family:'
           $snapshot.interfaceMetrics | Group-Object addressFamily | Select-Object Name, Count | Format-Table -AutoSize
           "Routes with matching interface metric: $joinedMetricCount"
+          "GetBestRoute2 successful queries: $(@($snapshot.bestRouteQueries | Where-Object { $_.status -eq 'collected' }).Count)"
           Get-FileHash -Algorithm SHA256 $snapshotPath | Format-List
