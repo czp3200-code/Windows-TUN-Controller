@@ -686,13 +686,18 @@ public sealed class NetworkChangeMonitorTests
             NextHop = new NativeSockaddrInet { Family = 0 }
         };
         var routePointer = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMibIpForwardRow2>());
-        var interfacePointer = Marshal.AllocHGlobal(24);
+        var unknownFamilyInterface = new NativeMibIpInterfaceRow
+        {
+            Family = 0,
+            InterfaceLuid = new NativeNetLuid { Value = 0x0102030405060708UL },
+            InterfaceIndex = 77,
+            ZoneIndices = new uint[16]
+        };
+        var interfacePointer = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMibIpInterfaceRow>());
         try
         {
             Marshal.StructureToPtr(invalidRoute, routePointer, fDeleteOld: false);
-            Marshal.WriteInt16(interfacePointer, 0, 0);
-            Marshal.WriteInt64(interfacePointer, 8, 0x0102030405060708L);
-            Marshal.WriteInt32(interfacePointer, 16, 77);
+            Marshal.StructureToPtr(unknownFamilyInterface, interfacePointer, fDeleteOld: false);
 
             var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
                 "OnRouteChange",
@@ -886,12 +891,17 @@ public sealed class NetworkChangeMonitorTests
 
     private static void InvokeInterfaceCallback(MethodInfo callback, IntPtr callerContext, int notificationType)
     {
-        var pointer = Marshal.AllocHGlobal(24);
+        var row = new NativeMibIpInterfaceRow
+        {
+            Family = IpHelperNativeMethods.AddressFamilyIpv4,
+            InterfaceLuid = new NativeNetLuid { Value = 0x0102030405060708UL },
+            InterfaceIndex = 42,
+            ZoneIndices = new uint[16]
+        };
+        var pointer = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMibIpInterfaceRow>());
         try
         {
-            Marshal.WriteInt16(pointer, 0, (short)IpHelperNativeMethods.AddressFamilyIpv4);
-            Marshal.WriteInt64(pointer, 8, 0x0102030405060708L);
-            Marshal.WriteInt32(pointer, 16, 42);
+            Marshal.StructureToPtr(row, pointer, fDeleteOld: false);
             callback.Invoke(null, [callerContext, pointer, notificationType]);
         }
         finally
