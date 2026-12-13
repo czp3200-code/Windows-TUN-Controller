@@ -79,6 +79,34 @@ public sealed record SignedTrustedEvidenceKeyRegistry(
         return new TrustedEvidenceKeyRegistry(Keys);
     }
 
+    /// <summary>
+    /// Verifies and loads a registry while atomically advancing verifier-controlled
+    /// anti-rollback state. The store must be durable and independent of evidence input.
+    /// </summary>
+    public TrustedEvidenceKeyRegistry VerifyAndLoad(
+        ECDsa independentlyTrustedRootPublicKey,
+        ITrustedEvidenceRegistryVersionStore versionStore)
+    {
+        ArgumentNullException.ThrowIfNull(versionStore);
+
+        // Read failures propagate: without the verifier's trusted floor, verification
+        // cannot safely decide whether this registry is a replay.
+        var currentVersion = versionStore.ReadCurrentVersion();
+        if (currentVersion < 0)
+        {
+            throw new CryptographicException("Persisted registry version floor is invalid.");
+        }
+
+        var registry = VerifyAndLoad(independentlyTrustedRootPublicKey, currentVersion);
+        if (!versionStore.TryAdvance(currentVersion, Version))
+        {
+            throw new CryptographicException(
+                "Registry version floor changed concurrently; reload trusted state and retry.");
+        }
+
+        return registry;
+    }
+
     private byte[] GetCanonicalPayload()
     {
         using var stream = new MemoryStream();
