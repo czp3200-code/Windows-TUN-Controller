@@ -55,6 +55,9 @@ NetworkSnapshotDiffer 当前比较：
 
 - Run 49073550766（提交 e1bcb3a）：Windows Build/Test/Smoke 全部成功；Windows Test 22 passed / 1 skipped / 0 failed，新增 10 轮 GC 压力下的并发 Stop 生命周期测试通过；ABI Probe 编译运行并上传 artifact；只读采集检查 26 条 route/interface metric 关联、2 次 GetBestRoute2 成功（loopback 目标）、IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅输出 1 条 baseline（无真实变化事件）。Linux Build/Test 成功。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49073550766。
 
+
+- Run #116（提交 35f2e2d）：新增非事实状态转换回归测试，覆盖 coverage 从 collected 转为 stale、missing、error、unsupported、not-implemented、empty、partial，以及 best-route-query 从 collected 转为 unsupported；明确断言这些状态变化只形成 coverage/query 差异，不凭空生成 route added。Windows Build 0 warnings/0 errors；Windows Test 25 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/5 skipped/0 failed（Windows 原生通知测试在 Linux 跳过）。Windows 只读 smoke：26 条 route/interface metric 关联，2 次 GetBestRoute2 成功，default-route interface index 14 查询 8.8.8.8 成功；10 秒 watch 只有 1 条 baseline，未观察到真实变化事件。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076205065。
+
 当前 CI 证明有界 watch 启停、baseline JSONL、无变化窗口零误报和差异器回归；没有证明真实 route/interface 变化事件已被正确触发和处理。未人为修改系统网络状态来制造事件。
 
 ## 5. 未完成
