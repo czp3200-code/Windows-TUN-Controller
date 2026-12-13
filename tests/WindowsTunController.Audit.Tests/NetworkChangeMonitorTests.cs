@@ -155,7 +155,7 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
-    public void Late_callbacks_after_stop_cannot_resolve_a_released_context()
+    public void Stop_drains_an_active_callback_and_ignores_late_callbacks()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -176,9 +176,42 @@ public sealed class NetworkChangeMonitorTests
             "ResolveContext",
             BindingFlags.Static | BindingFlags.NonPublic);
         Assert.IsNotNull(resolveContext);
-        Assert.IsNotNull(resolveContext.Invoke(null, [callerContext]));
+        var callbackContext = resolveContext.Invoke(null, [callerContext]);
+        Assert.IsNotNull(callbackContext);
 
-        var stop = monitor.Stop();
+        var exitCallback = callbackContext.GetType().GetMethod(
+            "ExitCallback",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(exitCallback);
+
+        var registryField = typeof(NetworkChangeMonitor).GetField(
+            "CallbackContexts",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(registryField);
+        var registry = registryField.GetValue(null);
+        Assert.IsNotNull(registry);
+        var containsKey = registry.GetType().GetMethod("ContainsKey");
+        Assert.IsNotNull(containsKey);
+
+        var stopTask = Task.Run(monitor.Stop);
+        try
+        {
+            Assert.IsTrue(
+                SpinWait.SpinUntil(
+                    () => !(bool)containsKey.Invoke(registry, [callerContext])!,
+                    TimeSpan.FromSeconds(10)),
+                "Stop did not remove the callback context from the registry.");
+            Assert.IsFalse(
+                stopTask.IsCompleted,
+                "Stop returned before the active callback lease was released.");
+        }
+        finally
+        {
+            exitCallback.Invoke(callbackContext, null);
+        }
+
+        Assert.IsTrue(stopTask.Wait(TimeSpan.FromSeconds(10)), "Stop did not finish after the active callback exited.");
+        var stop = stopTask.Result;
         Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
         Assert.IsNull(resolveContext.Invoke(null, [callerContext]));
 
