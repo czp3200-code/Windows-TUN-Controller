@@ -157,4 +157,6 @@ jobs:
           "GetBestRoute2 successful queries: $(@($snapshot.bestRouteQueries | Where-Object { $_.status -eq 'collected' }).Count)"
           'GetBestRoute2 outcomes by destination and status:'
           $snapshot.bestRouteQueries | Group-Object destinationAddress, status, errorCode | Select-Object Name, Count | Format-Table -AutoSize
+          'GetBestRoute2 per-interface records:'
+          $snapshot.bestRouteQueries | Select-Object destinationAddress, interfaceLuid, interfaceIndex, selectionScope, status, errorCode | Format-Table -AutoSize
           Get-FileHash -Algorithm SHA256 $snapshotPath | Format-List
