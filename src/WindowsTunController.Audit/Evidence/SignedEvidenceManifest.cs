@@ -43,6 +43,11 @@ public sealed record SignedEvidenceManifest(
         ECDsa signingKey)
     {
         ArgumentNullException.ThrowIfNull(signingKey);
+        if (signingKey.KeySize != 256)
+        {
+            throw new ArgumentException("Evidence signing requires a 256-bit ECDSA key.", nameof(signingKey));
+        }
+
         ValidateMetadata(
             repository, commitSha, workflowPath, workflowRevision, runId, runAttempt,
             jobIdentity, runnerIdentity, artifactName, collectionStartedAtUtc,
@@ -82,6 +87,10 @@ public sealed record SignedEvidenceManifest(
     public bool Verify(ReadOnlySpan<byte> artifact, ECDsa trustedPublicKey)
     {
         ArgumentNullException.ThrowIfNull(trustedPublicKey);
+        if (trustedPublicKey.KeySize != 256)
+        {
+            return false;
+        }
 
         if (SchemaVersion != 1 ||
             ArtifactLength < 0 ||
@@ -155,6 +164,9 @@ public sealed record SignedEvidenceManifest(
         writer.Write(bytes);
     }
 
+    private static bool IsCommitSha(string value) =>
+        value.Length is 40 or 64 && value.All(Uri.IsHexDigit);
+
     private static bool IsSha256Hex(string? value) =>
         value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
@@ -180,6 +192,10 @@ public sealed record SignedEvidenceManifest(
         ArgumentException.ThrowIfNullOrWhiteSpace(runnerIdentity);
         ArgumentException.ThrowIfNullOrWhiteSpace(artifactName);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
+        if (!IsCommitSha(commitSha) || !IsCommitSha(workflowRevision))
+        {
+            throw new ArgumentException("Commit and workflow revisions must be 40- or 64-character hexadecimal SHAs.");
+        }
 
         if (runId <= 0)
         {
