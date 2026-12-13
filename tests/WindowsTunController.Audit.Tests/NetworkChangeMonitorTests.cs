@@ -361,6 +361,37 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
+    public void Unknown_notification_types_are_counted_and_not_enqueued()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+
+        var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnRouteChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        var interfaceCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnInterfaceChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(routeCallback);
+        Assert.IsNotNull(interfaceCallback);
+
+        routeCallback.Invoke(null, [callerContext, IntPtr.Zero, 99]);
+        interfaceCallback.Invoke(null, [callerContext, IntPtr.Zero, -1]);
+
+        Assert.AreEqual(2, monitor.CallbackErrorCount);
+        Assert.AreEqual(0, monitor.DrainEvents().Count);
+
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+
+    [TestMethod]
     public void Route_callback_rejects_invalid_prefix_length_and_mismatched_next_hop_family()
     {
         if (!OperatingSystem.IsWindows())

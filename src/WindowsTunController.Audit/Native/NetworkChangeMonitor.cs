@@ -7,6 +7,9 @@ namespace WindowsTunController.Audit.Native;
 
 internal sealed class NetworkChangeMonitor : IDisposable
 {
+    private const int MibParameterNotification = 0;
+    private const int MibAddInstanceNotification = 1;
+    private const int MibDeleteInstanceNotification = 2;
     private const int MibInitialNotification = 3;
 
     private static readonly IpHelperNativeMethods.IpForwardChangeCallback RouteCallback = OnRouteChange;
@@ -250,6 +253,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
 
         try
         {
+            ValidateNotificationType(notificationType);
             NetworkChangeEvent changeEvent;
             if (rowPointer == IntPtr.Zero)
             {
@@ -313,6 +317,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
 
         try
         {
+            ValidateNotificationType(notificationType);
             NetworkChangeEvent changeEvent;
             if (rowPointer == IntPtr.Zero)
             {
@@ -374,6 +379,14 @@ internal sealed class NetworkChangeMonitor : IDisposable
             }
 
             return context;
+        }
+    }
+
+    private static void ValidateNotificationType(int notificationType)
+    {
+        if (notificationType is < MibParameterNotification or > MibInitialNotification)
+        {
+            throw new InvalidDataException($"Unsupported MIB notification type: {notificationType}.");
         }
     }
 
