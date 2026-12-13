@@ -1,0 +1,41 @@
+name: audit-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore tests/WindowsTunController.Audit.Tests/WindowsTunController.Audit.Tests.csproj
+      - name: Build
+        run: dotnet build tests/WindowsTunController.Audit.Tests/WindowsTunController.Audit.Tests.csproj --configuration Release --no-restore
+      - name: Test
+        run: dotnet test tests/WindowsTunController.Audit.Tests/WindowsTunController.Audit.Tests.csproj --configuration Release --no-build
+      - name: Windows read-only collection smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $snapshotPath = Join-Path $env:RUNNER_TEMP 'windows-tun-controller-snapshot.json'
+          dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --output $snapshotPath
+          $snapshot = Get-Content -Raw $snapshotPath | ConvertFrom-Json
+          if ($snapshot.schemaVersion -ne 1) { throw 'Unexpected snapshot schema version.' }
+          if (-not ($snapshot.coverage | Where-Object { $_.capability -eq 'network-adapters' -and $_.status -eq 'collected' })) {
+            throw 'Network adapter collection capability was not reported as collected.'
+          }
+          Get-FileHash -Algorithm SHA256 $snapshotPath | Format-List
