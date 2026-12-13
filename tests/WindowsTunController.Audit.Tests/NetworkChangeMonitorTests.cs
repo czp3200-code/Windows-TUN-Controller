@@ -217,7 +217,15 @@ public sealed class NetworkChangeMonitorTests
             "Callback drain completed while an active lease was still held.");
 
         exitCallback.Invoke(callbackContext, null);
-        Assert.IsTrue(drainTask.Wait(TimeSpan.FromSeconds(10)), "Callback drain did not finish after the lease exited.");
+        var drainedWithoutRecovery = drainTask.Wait(TimeSpan.FromSeconds(5));
+        if (!drainedWithoutRecovery)
+        {
+            // Release one unexpected extra lease so a double-acquire regression fails cleanly.
+            exitCallback.Invoke(callbackContext, null);
+            Assert.IsTrue(drainTask.Wait(TimeSpan.FromSeconds(5)), "Callback drain did not recover after releasing the extra lease.");
+        }
+
+        Assert.IsTrue(drainedWithoutRecovery, "Callback context retained an unexpected extra lease.");
 
         var stopTask = Task.Run(monitor.Stop);
         if (!stopTask.Wait(TimeSpan.FromSeconds(5)))
