@@ -58,6 +58,15 @@ public sealed class SignedEvidenceManifestTests
         Assert.IsFalse(manifest.VerifyForExpectedProvenance(
             Artifact, registry, "attacker/repo", new string('a', 40),
             ".github/workflows/audit-ci.yml", new string('b', 40)));
+        Assert.IsFalse(manifest.VerifyForExpectedProvenance(
+            Artifact, registry, "owner/repo", new string('c', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40)));
+        Assert.IsFalse(manifest.VerifyForExpectedProvenance(
+            Artifact, registry, "owner/repo", new string('a', 40),
+            ".github/workflows/untrusted.yml", new string('b', 40)));
+        Assert.IsFalse(manifest.VerifyForExpectedProvenance(
+            Artifact, registry, "owner/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('d', 40)));
     }
 
     [TestMethod]
