@@ -361,6 +361,69 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
+    public void Route_callback_rejects_invalid_prefix_length_and_mismatched_next_hop_family()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+        var callback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnRouteChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(callback);
+
+        var invalidRows = new[]
+        {
+            new NativeMibIpForwardRow2
+            {
+                DestinationPrefix = new NativeIpAddressPrefix
+                {
+                    Prefix = NativeNetworkDataCollector.ToSockaddrInet(
+                        System.Net.IPAddress.Parse("203.0.113.0")),
+                    PrefixLength = 33
+                },
+                NextHop = NativeNetworkDataCollector.ToSockaddrInet(
+                    System.Net.IPAddress.Parse("192.0.2.1"))
+            },
+            new NativeMibIpForwardRow2
+            {
+                DestinationPrefix = new NativeIpAddressPrefix
+                {
+                    Prefix = NativeNetworkDataCollector.ToSockaddrInet(
+                        System.Net.IPAddress.Parse("2001:db8::")),
+                    PrefixLength = 64
+                },
+                NextHop = NativeNetworkDataCollector.ToSockaddrInet(
+                    System.Net.IPAddress.Parse("192.0.2.1"))
+            }
+        };
+
+        foreach (var row in invalidRows)
+        {
+            var rowPointer = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMibIpForwardRow2>());
+            try
+            {
+                Marshal.StructureToPtr(row, rowPointer, fDeleteOld: false);
+                callback.Invoke(null, [callerContext, rowPointer, 2]);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(rowPointer);
+            }
+        }
+
+        Assert.AreEqual(2, monitor.CallbackErrorCount);
+        Assert.AreEqual(0, monitor.DrainEvents().Count);
+
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+
+    [TestMethod]
     public void Null_row_callbacks_preserve_initial_signals_without_inventing_network_facts()
     {
         if (!OperatingSystem.IsWindows())

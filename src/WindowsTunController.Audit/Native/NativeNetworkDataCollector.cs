@@ -434,6 +434,7 @@ internal sealed class NativeNetworkDataCollector
         IpInterfaceMetricSnapshot? interfaceMetric)
     {
         var family = row.DestinationPrefix.Prefix.Family;
+        ValidatePrefixLength(family, row.DestinationPrefix.PrefixLength);
         var familyName = GetFamilyName(family);
         var destination = ToIpAddress(row.DestinationPrefix.Prefix);
         var nextHop = ToIpAddress(row.NextHop);
@@ -520,6 +521,22 @@ internal sealed class NativeNetworkDataCollector
         }
 
         throw new ArgumentException("Only IPv4 and IPv6 destination addresses are supported.", nameof(address));
+    }
+
+    internal static void ValidatePrefixLength(ushort family, byte prefixLength)
+    {
+        var maximumPrefixLength = family switch
+        {
+            IpHelperNativeMethods.AddressFamilyIpv4 => 32,
+            IpHelperNativeMethods.AddressFamilyIpv6 => 128,
+            _ => throw new InvalidDataException($"Unsupported native route address family: {family}.")
+        };
+
+        if (prefixLength > maximumPrefixLength)
+        {
+            throw new InvalidDataException(
+                $"Route prefix length {prefixLength} exceeds the maximum {maximumPrefixLength} for address family {family}.");
+        }
     }
 
     internal static ulong? ComputeCombinedMetric(uint routeMetricOffset, uint? interfaceMetric) =>

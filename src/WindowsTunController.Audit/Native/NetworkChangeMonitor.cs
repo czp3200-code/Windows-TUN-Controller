@@ -264,8 +264,16 @@ internal sealed class NetworkChangeMonitor : IDisposable
             else
             {
                 var row = Marshal.PtrToStructure<NativeMibIpForwardRow2>(rowPointer);
+                NativeNetworkDataCollector.ValidatePrefixLength(
+                    row.DestinationPrefix.Prefix.Family,
+                    row.DestinationPrefix.PrefixLength);
                 var destination = NativeNetworkDataCollector.ToIpAddress(row.DestinationPrefix.Prefix);
                 var nextHop = NativeNetworkDataCollector.ToIpAddress(row.NextHop);
+                if (destination.AddressFamily != nextHop.AddressFamily)
+                {
+                    throw new InvalidDataException("Route destination prefix and next-hop address families differ.");
+                }
+
                 changeEvent = new NetworkChangeEvent(
                     "route",
                     notificationType,
