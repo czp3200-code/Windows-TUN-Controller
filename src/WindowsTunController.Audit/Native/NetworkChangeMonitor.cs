@@ -38,6 +38,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
             {
                 throw new InvalidOperationException("A stopped network change monitor cannot be restarted.");
             }
+
             if (Interlocked.CompareExchange(ref _started, 1, 0) != 0)
             {
                 throw new InvalidOperationException("This network change monitor can only be started once.");
@@ -50,54 +51,54 @@ internal sealed class NetworkChangeMonitor : IDisposable
 
             try
             {
-            var routeStatus = IpHelperNativeMethods.NotifyRouteChange2(
-                IpHelperNativeMethods.AddressFamilyUnspecified,
-                RouteCallback,
-                callerContext,
-                requestInitialNotifications,
-                out var routeHandle);
+                var routeStatus = IpHelperNativeMethods.NotifyRouteChange2(
+                    IpHelperNativeMethods.AddressFamilyUnspecified,
+                    RouteCallback,
+                    callerContext,
+                    requestInitialNotifications,
+                    out var routeHandle);
 
-            if (routeHandle != IntPtr.Zero)
-            {
-                Interlocked.Exchange(ref _routeNotificationHandle, routeHandle);
+                if (routeHandle != IntPtr.Zero)
+                {
+                    Interlocked.Exchange(ref _routeNotificationHandle, routeHandle);
+                }
+
+                if (routeStatus != 0)
+                {
+                    throw new Win32Exception(
+                        unchecked((int)routeStatus),
+                        $"NotifyRouteChange2 returned {routeStatus}.");
+                }
+
+                if (routeHandle == IntPtr.Zero)
+                {
+                    throw new InvalidDataException("NotifyRouteChange2 succeeded without returning a notification handle.");
+                }
+
+                var interfaceStatus = IpHelperNativeMethods.NotifyIpInterfaceChange(
+                    IpHelperNativeMethods.AddressFamilyUnspecified,
+                    InterfaceCallback,
+                    callerContext,
+                    requestInitialNotifications,
+                    out var interfaceHandle);
+
+                if (interfaceHandle != IntPtr.Zero)
+                {
+                    Interlocked.Exchange(ref _interfaceNotificationHandle, interfaceHandle);
+                }
+
+                if (interfaceStatus != 0)
+                {
+                    throw new Win32Exception(
+                        unchecked((int)interfaceStatus),
+                        $"NotifyIpInterfaceChange returned {interfaceStatus}.");
+                }
+
+                if (interfaceHandle == IntPtr.Zero)
+                {
+                    throw new InvalidDataException("NotifyIpInterfaceChange succeeded without returning a notification handle.");
+                }
             }
-
-            if (routeStatus != 0)
-            {
-                throw new Win32Exception(
-                    unchecked((int)routeStatus),
-                    $"NotifyRouteChange2 returned {routeStatus}.");
-            }
-
-            if (routeHandle == IntPtr.Zero)
-            {
-                throw new InvalidDataException("NotifyRouteChange2 succeeded without returning a notification handle.");
-            }
-
-            var interfaceStatus = IpHelperNativeMethods.NotifyIpInterfaceChange(
-                IpHelperNativeMethods.AddressFamilyUnspecified,
-                InterfaceCallback,
-                callerContext,
-                requestInitialNotifications,
-                out var interfaceHandle);
-
-            if (interfaceHandle != IntPtr.Zero)
-            {
-                Interlocked.Exchange(ref _interfaceNotificationHandle, interfaceHandle);
-            }
-
-            if (interfaceStatus != 0)
-            {
-                throw new Win32Exception(
-                    unchecked((int)interfaceStatus),
-                    $"NotifyIpInterfaceChange returned {interfaceStatus}.");
-            }
-
-            if (interfaceHandle == IntPtr.Zero)
-            {
-                throw new InvalidDataException("NotifyIpInterfaceChange succeeded without returning a notification handle.");
-            }
-        }
             catch (Exception registrationException)
             {
                 var cleanup = Stop();
