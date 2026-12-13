@@ -46,10 +46,10 @@ dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.c
 dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --interface-index 1 --best-route 127.0.0.1 --best-route ::1
 
 # Watch network changes and append baseline/diff JSONL records until Ctrl+C
- dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --watch --output .\network-watch.jsonl
+dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --watch --output .\network-watch.jsonl
 
 # Run a bounded watch session (useful for diagnostics and smoke tests)
- dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --watch --watch-for-seconds 30 --output .\network-watch.jsonl
+dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --watch --watch-for-seconds 30 --output .\network-watch.jsonl
 ```
 
 Without --best-route, no GetBestRoute2 query is made. If --best-route is supplied without --interface-index, the tool evaluates the destination separately for each interface in the matching address family. Failed per-interface queries remain visible as errors and can cause a partial coverage status. Watch mode registers route/interface notifications, coalesces queued signals, re-collects snapshots outside the native callbacks, and appends a baseline plus JSONL diffs. It does not modify network state.
