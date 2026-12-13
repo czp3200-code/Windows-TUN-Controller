@@ -334,7 +334,7 @@ public sealed class NetworkChangeMonitorTests
                 PrefixLength = 64
             },
             NextHop = NativeNetworkDataCollector.ToSockaddrInet(
-                System.Net.IPAddress.Parse("fe80::1"))
+                System.Net.IPAddress.Parse("fe80::1%43"))
         };
 
         var rowPointer = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMibIpForwardRow2>());
@@ -358,7 +358,7 @@ public sealed class NetworkChangeMonitorTests
         Assert.AreEqual(interfaceLuid, change.InterfaceLuid);
         Assert.AreEqual(interfaceIndex, change.InterfaceIndex);
         Assert.AreEqual("2001:db8::/64", change.DestinationPrefix);
-        Assert.AreEqual("fe80::1", change.NextHop);
+        Assert.AreEqual("fe80::1%43", change.NextHop);
         Assert.AreEqual(0, monitor.CallbackErrorCount);
 
         var stop = monitor.Stop();
