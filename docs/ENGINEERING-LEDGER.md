@@ -106,9 +106,11 @@ Run 链接：
 ## 6. P0-04 网络变化通知注册与取消生命周期
 
 - Microsoft API：NotifyRouteChange2、NotifyIpInterfaceChange、CancelMibChangeNotify2。
-- 新增 NetworkChangeMonitor：静态强引用 callback delegates；GCHandle 保持 CallerContext；route/interface callback 只复制必要字段并写入 ConcurrentQueue；不释放 OS-owned Row。
+- 新增 NetworkChangeMonitor：静态强引用 callback delegates；GCHandle 提供 CallerContext 不透明标识，静态 ConcurrentDictionary 管理 callback context 映射；route/interface callback 只复制必要字段并写入 ConcurrentQueue；不释放 OS-owned Row。
 - interface callback 只读取 Family、InterfaceLuid、InterfaceIndex，避免假定回调 Row 的其余字段完整。
 - Stop 先设置 stopping，再从 callback 外部调用 CancelMibChangeNotify2；回调不获取生命周期锁、不调用取消函数。两项取消成功后才释放 GCHandle 和等待事件对象；取消失败保留句柄与上下文以便重试。
+- 迟到回调加固（提交 60c9fba）：成功取消两项通知后，先从 ConcurrentDictionary 移除 CallerContext，再释放 GCHandle；回调若已解析上下文则持有局部强引用，晚到回调无法取得已释放上下文。新增 Windows 测试直接调用 route/interface callback trampoline，验证 Stop 后两者均被忽略；该注入测试不是实际网络变化事件。
+- Run 49076902608（提交 9014d88）：Windows Build 0 warnings/0 errors，Test 26 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/6 skipped/0 failed。新增迟到 route/interface callback 测试通过；ABI probe 成功；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 成功、IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 只有 baseline。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076902608。
 - AF_UNSPEC 初始通知真实行为：route 注册收到 IPv4/IPv6 各一次，interface 注册也各一次，总计 4 次 MibInitialNotification（值 3）；初始回调不代表网络发生变化。
 - Run 49067700720 首轮测试失败：实际 4 次初始回调，旧断言错误期待 2 次。按真实 API 行为修正计数和断言，没有忽略回调。
 - Run 49067944732：Windows Build 成功；Windows Test 14 passed/1 skipped/0 failed；Linux Test 13 passed/2 skipped/0 failed；4 次初始确认全部收到（route 2、interface 2）；CallbackErrorCount=0；CancelMibChangeNotify2(route)=0、CancelMibChangeNotify2(interface)=0；同轮只读采集/GetBestRoute2 smoke test 成功。snapshot SHA-256 905CF43340460BF0A3DAE9596A3B5DD3343A9089B0DD6D42C68F4A7BB294E9A2。
