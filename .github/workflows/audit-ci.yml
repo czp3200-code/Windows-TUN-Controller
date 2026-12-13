@@ -87,7 +87,7 @@ jobs:
             if ($destinationAddress.AddressFamily -ne $bestSourceAddress.AddressFamily) {
               throw "GetBestRoute2 best source address family mismatch for $($query.destinationAddress)"
             }
-            if ($query.selectionScope -ne 'interface-index' -or
+            if ($query.selectionScope -ne 'interface-luid' -or
                 [uint64]$query.bestRoute.interfaceLuid -ne [uint64]$query.interfaceLuid -or
                 [uint32]$query.bestRoute.interfaceIndex -ne [uint32]$query.interfaceIndex) {
               throw "GetBestRoute2 returned a route outside its requested interface constraint."
