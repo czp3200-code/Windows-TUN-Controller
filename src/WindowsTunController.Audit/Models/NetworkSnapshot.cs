@@ -76,3 +76,15 @@ public sealed record BestRouteQuerySnapshot(
     IpRouteSnapshot? BestRoute,
     uint? ErrorCode,
     string? ErrorMessage);
+
+public sealed record NetworkChangeEvent(
+    string Source,
+    int NotificationType,
+    bool IsInitialNotification,
+    string? AddressFamily,
+    ulong? InterfaceLuid,
+    uint? InterfaceIndex,
+    string? DestinationPrefix,
+    string? NextHop,
+    DateTimeOffset ObservedAtUtc,
+    string? ErrorMessage);
