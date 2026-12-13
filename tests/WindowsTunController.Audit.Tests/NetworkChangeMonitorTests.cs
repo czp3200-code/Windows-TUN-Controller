@@ -554,6 +554,48 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
+    public void Callback_burst_preserves_all_events_behind_a_coalesced_wakeup()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+        var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnRouteChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        var interfaceCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnInterfaceChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(routeCallback);
+        Assert.IsNotNull(interfaceCallback);
+
+        for (var index = 0; index < 128; index++)
+        {
+            var callback = index % 2 == 0 ? routeCallback : interfaceCallback;
+            callback.Invoke(null, [callerContext, IntPtr.Zero, 2]);
+        }
+
+        Assert.IsTrue(monitor.WaitForChange(TimeSpan.Zero));
+        Assert.IsFalse(
+            monitor.WaitForChange(TimeSpan.Zero),
+            "Repeated AutoResetEvent.Set calls should coalesce into one wakeup.");
+        var events = monitor.DrainEvents();
+        Assert.AreEqual(128, events.Count);
+        Assert.AreEqual(64, events.Count(item => item.Source == "route"));
+        Assert.AreEqual(64, events.Count(item => item.Source == "interface"));
+        Assert.IsTrue(events.All(item => !item.IsInitialNotification));
+        Assert.IsTrue(events.All(item => item.AddressFamily is null));
+        Assert.AreEqual(0, monitor.CallbackErrorCount);
+
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+
+    [TestMethod]
     public void Concurrent_route_and_interface_callback_burst_races_safely_with_stop()
     {
         if (!OperatingSystem.IsWindows())
