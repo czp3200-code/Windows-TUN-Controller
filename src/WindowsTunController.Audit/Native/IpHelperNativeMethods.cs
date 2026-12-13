@@ -17,7 +17,7 @@ internal static class IpHelperNativeMethods
 
     [DllImport("iphlpapi.dll", ExactSpelling = true)]
     internal static extern uint GetBestRoute2(
-        IntPtr interfaceLuid,
+        ref NativeNetLuid interfaceLuid,
         uint interfaceIndex,
         IntPtr sourceAddress,
         ref NativeSockaddrInet destinationAddress,
