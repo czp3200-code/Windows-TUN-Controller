@@ -1,6 +1,6 @@
 # P0-01 原生路由 API 研究记录
 
-**状态：** 官方 API 契约已核对；尚未实现路由采集；尚未验证本机 ABI 布局。  
+**状态：** 官方 API 契约已核对；x64 Windows SDK ABI 已实测；C# Marshal 布局合同测试已在 Windows/Linux CI 通过；尚未实现路由采集。  
 **范围：** 只读枚举 IPv4/IPv6 路由和接口 metric，不调用任何系统网络写入 API。
 
 ## 1. 已核实的 API 契约
@@ -84,6 +84,86 @@
 - 区分 \`empty\`、\`unsupported\`、\`error\`、\`not-implemented\`，不能全部折叠为空数组。
 - 所有数据采集仍为只读；不得调用 Create/Set/Delete IP Forward Entry 系列 API。
 
-## 4. 当前结论
+## 4. x64 Windows SDK ABI 实测基线
 
-API 语义可进入 ABI 探针阶段，但**当前还没有足够证据安全地编写 C# 原生结构解析**。下一步先实现并运行 SDK ABI Probe，而不是猜测结构大小或偏移。
+本节记录真实 MSVC/Windows SDK 编译结果，不是手工推算值。测试环境是 GitHub Actions Windows runner 的 x64 Windows Server 2025 镜像；这些数据不能冒充 Windows 10/11 桌面实机验收。
+
+### 4.1 结构尺寸与对齐
+
+| 类型 | Size | Alignment |
+|---|---:|---:|
+| NET_LUID | 8 | 8 |
+| SOCKADDR_INET | 28 | 4 |
+| IP_ADDRESS_PREFIX | 32 | 4 |
+| MIB_IPFORWARD_ROW2 | 104 | 8 |
+| MIB_IPFORWARD_TABLE2 | 112 | 8 |
+| MIB_IPINTERFACE_ROW | 168 | 8 |
+| MIB_IPINTERFACE_TABLE | 176 | 8 |
+| NL_INTERFACE_OFFLOAD_ROD | 1 | 1 |
+| NL_ROUTE_PROTOCOL / NL_ROUTE_ORIGIN | 4 | 4 |
+| NL_ROUTER_DISCOVERY_BEHAVIOR / NL_LINK_LOCAL_ADDRESS_BEHAVIOR | 4 | 4 |
+
+MIB_IPINTERFACE_ROW.ZoneIndices 实测长度为 16 个 ULONG（64 字节）。
+
+### 4.2 MIB_IPFORWARD_ROW2 字段偏移
+
+| Field | Offset |
+|---|---:|
+| InterfaceLuid | 0 |
+| InterfaceIndex | 8 |
+| DestinationPrefix | 12 |
+| NextHop | 44 |
+| SitePrefixLength | 72 |
+| ValidLifetime | 76 |
+| PreferredLifetime | 80 |
+| Metric | 84 |
+| Protocol | 88 |
+| Loopback | 92 |
+| AutoconfigureAddress | 93 |
+| Publish | 94 |
+| Immortal | 95 |
+| Age | 96 |
+| Origin | 100 |
+
+### 4.3 MIB_IPINTERFACE_ROW 字段偏移
+
+| Field | Offset | Field | Offset |
+|---|---:|---|---:|
+| Family | 0 | InterfaceLuid | 8 |
+| InterfaceIndex | 16 | MaxReassemblySize | 20 |
+| InterfaceIdentifier | 24 | MinRouterAdvertisementInterval | 32 |
+| MaxRouterAdvertisementInterval | 36 | AdvertisingEnabled | 40 |
+| ForwardingEnabled | 41 | WeakHostSend | 42 |
+| WeakHostReceive | 43 | UseAutomaticMetric | 44 |
+| UseNeighborUnreachabilityDetection | 45 | ManagedAddressConfigurationSupported | 46 |
+| OtherStatefulConfigurationSupported | 47 | AdvertiseDefaultRoute | 48 |
+| RouterDiscoveryBehavior | 52 | DadTransmits | 56 |
+| BaseReachableTime | 60 | RetransmitTime | 64 |
+| PathMtuDiscoveryTimeout | 68 | LinkLocalAddressBehavior | 72 |
+| LinkLocalAddressTimeout | 76 | ZoneIndices | 80 |
+| SitePrefixLength | 144 | Metric | 148 |
+| NlMtu | 152 | Connected | 156 |
+| SupportsWakeUpPatterns | 157 | SupportsNeighborDiscovery | 158 |
+| SupportsRouterDiscovery | 159 | ReachableTime | 160 |
+| TransmitOffload | 164 | ReceiveOffload | 165 |
+| DisableDefaultRoutes | 166 | | |
+
+### 4.4 动态表布局
+
+- 两个表的 NumEntries 偏移均为 0。
+- 两个表的首元素 Table 偏移均为 8。
+- MIB_IPFORWARD_ROW2 数组步长为 104 字节。
+- MIB_IPINTERFACE_ROW 数组步长为 168 字节。
+- SDK 编译探针同时以 static_assert 验证 offsetof(Table) + sizeof(Row) == sizeof(Table)。
+
+### 4.5 证据与验证
+
+- Run #15：ABI 全字段探针编译/运行成功；artifact ID 16655905805；SHA-256 4e5d3d0682159b434b93698a79be02e1a5caf3afa48a4aace5d50eb59ec464a8。
+- Run #16：枚举尺寸、offload 尺寸和 ZoneIndices 数量探针成功；artifact ID 16655113149；SHA-256 e9db53e97e547eeba25e199fcbbdaf2ba5b813ceaeb77533ad8bc8dc813d948d。
+- Run #17：C# 布局合同测试成功；Windows Build 0 warnings/0 errors，Test 4 passed/1 skipped（非 Windows 主机专用 guard 在 Windows 上按预期跳过），只读快照 smoke test 成功，SHA-256 B6ED1374243FE13A22F42375D4C71D2D7C7F3A50F0B8EB92D32994DF16E3D7B0；Linux Test 5 passed/0 failed。
+- Run #17 artifact ID 16655876237，SHA-256 65af709d179f12c553a3f954d865ee7d62f47c42490e9742418a77c57fdaf16f。
+- Run #17：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065205985
+
+### 4.6 当前结论
+
+ABI Probe 和 C# Marshal 布局合同测试的首轮验证已通过，可以进入只读原生 API wrapper 阶段。仍需遵守：API 返回成功且指针非空才解析；每个成功分配的表缓冲区必须在 try/finally 或 SafeHandle 生命周期中恰好释放一次；错误、空表、未实现、平台不支持分别表达；不调用任何路由/DNS/接口写入 API。当前尚未实现 GetIpForwardTable2 / GetIpInterfaceTable 路由采集，也没有 Windows 10/11 桌面实机证据。
