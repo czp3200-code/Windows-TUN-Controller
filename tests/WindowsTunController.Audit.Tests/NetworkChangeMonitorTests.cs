@@ -361,6 +361,58 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
+    public void Invalid_native_callback_rows_are_counted_without_escaping_callback_boundary()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+
+        var invalidRoute = new NativeMibIpForwardRow2
+        {
+            DestinationPrefix = new NativeIpAddressPrefix
+            {
+                Prefix = new NativeSockaddrInet { Family = 0 }
+            },
+            NextHop = new NativeSockaddrInet { Family = 0 }
+        };
+        var routePointer = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMibIpForwardRow2>());
+        var interfacePointer = Marshal.AllocHGlobal(24);
+        try
+        {
+            Marshal.StructureToPtr(invalidRoute, routePointer, fDeleteOld: false);
+            Marshal.WriteInt16(interfacePointer, 0, 0);
+
+            var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
+                "OnRouteChange",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            var interfaceCallback = typeof(NetworkChangeMonitor).GetMethod(
+                "OnInterfaceChange",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.IsNotNull(routeCallback);
+            Assert.IsNotNull(interfaceCallback);
+
+            routeCallback.Invoke(null, [callerContext, routePointer, 2]);
+            interfaceCallback.Invoke(null, [callerContext, interfacePointer, 2]);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(routePointer);
+            Marshal.FreeHGlobal(interfacePointer);
+        }
+
+        Assert.AreEqual(2, monitor.CallbackErrorCount);
+        Assert.AreEqual(0, monitor.DrainEvents().Count);
+
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+
+    [TestMethod]
     public void Callback_context_drains_active_leases_and_ignores_late_callbacks()
     {
         if (!OperatingSystem.IsWindows())
