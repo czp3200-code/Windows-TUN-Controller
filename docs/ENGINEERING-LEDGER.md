@@ -1,86 +1,108 @@
 # 工程进度账本
 
 最后核对时间：2026-12-13 UTC
-仓库：`czp3200-code/Windows-TUN-Controller`
-当前分支：`main`
-当前 HEAD（本次账本更新前）：`280c57d58ff94ddb27cde134a4149ed24b10f142`；本次账本提交后以 main 最新 HEAD 为准。
+仓库：czp3200-code/Windows-TUN-Controller
+分支：main
+本次账本更新前 HEAD：ddaa38fede54a5447ca2b4e5618a3a0fe556e8fc（账本提交后以 main 最新 HEAD 为准）
 
-## 产品边界（不可越过）
+## 1. 产品边界（不可越过）
 
-本项目是 Windows TUN 治理控制器，不提供 VPN 服务、节点、代理出口或隧道数据传输。第三方 VPN/代理负责隧道和数据通道；本项目负责只读观察、风险识别、授权协调，以及后续对明确归属本项目的资源实施可验证保护。
+本项目是 Windows TUN 治理控制器，不提供 VPN 服务、节点、代理出口、加密或隧道数据传输。第三方 VPN/代理负责隧道和数据通道；本项目负责观察、识别和治理 TUN 对 Windows 系统网络的影响。
 
-当前阶段严禁修改系统路由、DNS、接口配置；不安装自有 TUN/WFP 驱动；不接管第三方数据流量。
+当前阶段只读：
+- 不修改系统路由、DNS、接口配置。
+- 不安装自有 TUN/WFP 驱动，不接管第三方数据流量。
+- 不盲目删除第三方路由，不用旧快照覆盖后续合法变化。
+- 不把检测能力伪装成控制能力。
+- 后续任何主动保护都必须先确认资源归属和授权，并具备事务日志、回滚及回滚后验证。
+- 不能承诺所有第三方驱动/WFP 过滤器/厂商私有改路由行为都能被本控制器绝对阻止。
 
-## 已有真实交付
+## 2. 当前真实实现
 
-- 产品 README 与 V1.0 架构基线已提交。
-- 建立 `.NET 10` 的只读审计 CLI 原型。
-- 当前采集：接口 ID/名称/描述/类型/状态/速率、可用 IPv4/IPv6 索引、MTU、IPv4 DHCP 状态、单播地址/前缀、网关、接口 DNS 配置。
-- JSON 快照带 schemaVersion、采集时间、覆盖能力状态和逐接口错误记录。
-- 明确将路由、接口 metric、变化通知、WFP 清单标记为未实现，不以空结果冒充已检查。
-- 添加 MSTest 合约测试与 GitHub Actions Windows/Linux CI。
-- 加入 Windows-only 平台注解，修复跨平台分析器报错。
+项目为 .NET 10 只读审计 CLI。
 
-## 真实验证记录
+已采集：
+- 网卡 ID、名称、描述、类型、状态、速率。
+- IPv4/IPv6 接口索引、MTU、IPv4 DHCP 状态。
+- 单播地址/前缀、网关、DNS 配置。
+- IPv4/IPv6 路由表（GetIpForwardTable2）。
+- IPv4/IPv6 接口 metric（分别调用 GetIpInterfaceTable）。
+- 按地址族、InterfaceLuid、InterfaceIndex 关联路由与接口 metric。
+- 路由 metric offset、接口 metric、combined metric；未使用的 route metric offset 或缺失接口 metric 时，combined metric 保持 null。
 
-### GitHub Actions
+原生资源生命周期：
+- 使用 SafeMibTableHandle 管理 IP Helper API 分配的表。
+- 由 FreeMibTable 在 SafeHandle 生命周期中释放。
+- 当前仅启用经过 Windows SDK ABI 探针验证的 x64 布局；非 x64 明确报告 unsupported。
 
-- Run #1，HEAD `bf86e13`：失败。Linux 构建报告 CA1416，原因是调用 Windows-only 的 `IPv4InterfaceProperties.IsDhcpEnabled` 未声明平台边界。
-- Run #2，HEAD `ff3b09d`：仍失败。修复注解时漏加 `System.Runtime.Versioning` 命名空间，构建报告 CS0246。
-- 当前修复提交：`7d2f59c`，已补上 `System.Runtime.Versioning` 命名空间。
-- Run #3，HEAD `7d2f59c`：Windows job 和 Linux job 均成功。
-  - Windows runner：GitHub Actions `windows-2025`（Windows Server 2025 镜像），不是 Windows 10/11 桌面系统。
-  - Windows Build：成功，0 warnings、0 errors。
-  - Windows Test：Passed 1、Failed 0、Skipped 1（非 Windows 专用 guard 测试按预期跳过）。
-  - Windows 只读采集 smoke test：成功生成 JSON，验证 schemaVersion=1 且 network-adapters 能力状态为 collected。
-  - 快照 SHA-256：`DF46FC8634024F4F4D8F4E79C0437969AAB97119EDF1F2FA5EFB577368863C34`。快照保存在 GitHub runner 临时目录，没有作为仓库 artifact 保存。
-  - Linux Build/Test：成功；Windows smoke test 按条件跳过。
-- Run #1、#2 的失败原因已由后续提交修复；保留失败记录以体现真实修复过程。
+JSON 快照带 schemaVersion、采集时间、覆盖能力状态、逐接口错误、路由、接口 metric。能力状态区分 collected、empty、partial、error、unsupported、not-implemented。
 
-CI 地址（Run #3）：
-https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49064158874
+尚未实现：
+- GetBestRoute2 实际选路查询（路由表是候选集合，不代表指定目的地址的最终选路）。
+- 网络变化通知及其注册、取消和生命周期管理。
+- WFP 只读清单。
+- 前后快照差异与长期审计历史。
+- 任何系统网络写入/主动保护。
 
-当前执行环境没有安装 .NET SDK（`dotnet: command not found`），因此本地未执行 dotnet build/test。不得把 GitHub Linux 通过写成 Windows 通过。
+## 3. ABI 与 C# 布局验证证据
 
+Windows SDK x64 实测值（GitHub Actions Windows Server 2025 x64 runner，不是 Windows 10/11 桌面实机）：
+- NET_LUID：8 bytes / alignment 8。
+- SOCKADDR_INET：28 / 4；IP_ADDRESS_PREFIX：32 / 4。
+- MIB_IPFORWARD_ROW2：104 / 8；MIB_IPFORWARD_TABLE2：112 / 8。
+- MIB_IPINTERFACE_ROW：168 / 8；MIB_IPINTERFACE_TABLE：176 / 8。
+- 两种动态表首元素偏移均为 8；路由行步长 104，接口行步长 168。
+- MIB_IPINTERFACE_ROW.ZoneIndices 长度 16 个 ULONG；NL_INTERFACE_OFFLOAD_ROD 为 1 byte；相关枚举均为 4 bytes。
+- 全字段偏移记录在 docs/P0-01-NATIVE-API-RESEARCH.md。
 
-### GitHub Actions：ABI 探针验证
+证据：
+- Run #12（49064953040）：修正探针输出换行后，ABI probe 编译、运行、artifact 上传成功。Artifact 16654469698，SHA-256 c233acc04f9c406ba5ea949d7989e78a2985b54f7f719f60f62c4af872c91225。
+- Run #15（49065093982）：路由行和接口行全字段偏移探针成功。Artifact 16655905805，SHA-256 4e5d3d0682159b434b93698a79be02e1a5caf3afa48a4aace5d50eb59ec464a8。
+- Run #16（49065160025）：枚举、offload 和 ZoneIndices 数量探针成功。Artifact 16655113149，SHA-256 e9db53e97e547eeba25e199fcbbdaf2ba5b813ceaeb77533ad8bc8dc813d948d。
+- Run #17（49065205985）：C# Marshal 布局合同测试通过。Windows 4 passed/1 skipped；Linux 5 passed。Artifact 16655876237，SHA-256 65af709d179f12c553a3f954d865ee7d62f47c42490e9742418a77c57fdaf16f。
 
-- Run #8，HEAD `deab0036631e5d69318ad8bbeb86d4916e54874d`：Windows ABI 探针编译失败，Windows SDK 类型未被声明。
-- 修复提交 `f6249f3a9ff650bc5b739e35b5311774e03c50f7`：设置最低 Windows 目标版本并补充 Winsock 头文件；Run #11（`49064640608`）Windows/Linux jobs 均成功，ABI 探针编译、运行和 artifact 上传成功。
-- 首份 Run #11 artifact 的输出格式存在缺陷：C++ 格式字符串将换行写成字面量 `\\n`，导致输出文件只有一行。该文件只保留为原始缺陷证据，不作为最终可读审计输出。
-- 修复提交 `bde789178dc0e1be0f36bc3b04d906abc5e4eb41`：修正 C++ 换行转义。
-- Run #12（`49064953040`）：Windows SDK ABI probe 编译和运行成功，artifact 上传成功；Linux Build/Test 成功。**截至本账本更新时，Windows job 后续 Restore/Build/Test/Smoke Test 尚未全部结束，Run #12 总体结论仍待确认。**
-- Run #12 artifact：`windows-sdk-abi-probe`，artifact ID `16654469698`，SHA-256 `c233acc04f9c406ba5ea949d7989e78a2985b54f7f719f60f62c4af872c91225`。已实际下载并检查文本内容，换行正确。
-- x64 Windows SDK 实测布局：`NET_LUID` size/alignment 8/8；`SOCKADDR_INET` 28/4；`IP_ADDRESS_PREFIX` 32/4（Prefix offset 0，PrefixLength offset 28）；`MIB_IPFORWARD_ROW2` 104/8（InterfaceLuid 0、InterfaceIndex 8、DestinationPrefix 12、NextHop 44、SitePrefixLength 72、Metric 84、Protocol 88、Origin 100）；`MIB_IPFORWARD_TABLE2` 112/8（NumEntries 0、Table 8）；`MIB_IPINTERFACE_ROW` 168/8（Family 0、InterfaceLuid 8、InterfaceIndex 16、Metric 148、NlMtu 152）；`MIB_IPINTERFACE_TABLE` 176/8（NumEntries 0、Table 8）。这些值只代表本次 x64 Windows runner SDK 环境，尚未构成 Windows 10/11 桌面实机验收。
-- 当前探针只输出了关键字段偏移，尚未输出所有结构字段偏移；在 C# 原生布局实现前，仍需扩展全字段偏移检查，并验证数组首元素步长及 Marshal 对照测试。
+保留失败历史：
+- Run #1（49064158874）：Linux CA1416，Windows-only API 缺少平台边界注解。
+- Run #2：补注解时遗漏 System.Runtime.Versioning 命名空间，CS0246；后续提交 7d2f59c 修复。
+- Run #8（49064434376）：ABI probe 无法识别 Windows SDK 类型；后续通过设置 _WIN32_WINNT 并包含 Winsock 头文件修复。
+- Run #11（49064640608）：ABI probe 本身成功，但 artifact 输出换行错误（字面量 \\n）；不将该 artifact 作为最终可读证据。提交 bde789178dc0e1be0f36bc3b04d906abc5e4eb41 修复输出格式，Run #12 重新验证成功。
 
+## 4. 原生路由采集与真实 Windows runner 验证
 
-### 后续 ABI 与 Marshal 验证（Run #12、#15、#16、#17）
+实现提交链包括：
+- 3ab1fa580984285221ab5eefc278f735a599e110：引入与实测 ABI 对齐的原生结构。
+- 654abd833ced74433ec7210b7e3b6651dcfdf906：IP Helper 只读 P/Invoke 和 SafeMibTableHandle。
+- 1dc02775676bbe8e4a01ebc483eb00ffaef0c0b3：原生路由与接口 metric 采集器。
+- 23c9b002721fa4fe7aa48676bf194dd693f25381：修复采集器命名空间引用；此后 Windows 原生采集 smoke test 首次通过。
+- 6b3106d5e7f5b5c89d130d3fc0d82b6a5346caca、e7d0f6b6c34c8b784b3ef7f87787a51c4a7887c2：增加地址解析和 metric 语义测试。
+- 723ad80affb3a027851937a354730074f348bc2a：强化 Windows smoke test，逐条检查地址、前缀、metric 关联和 combined metric。
 
-- Run #11（`49064640608`）Windows/Linux CI 均成功；最初 ABI artifact 可编译运行，但输出把换行写成字面量 `\\n`，该文件只保留为缺陷证据。
-- 修复提交 `bde789178dc0e1be0f36bc3b04d906abc5e4eb41` 修正输出换行。Run #12（`49064953040`）最终 Windows/Linux CI 均成功；修复后的 artifact ID `16654469698`，SHA-256 `c233acc04f9c406ba5ea949d7989e78a2985b54f7f719f60f62c4af872c91225`，已实际下载并核对多行输出。
-- Run #15（`49065093982`）完整输出 MIB_IPFORWARD_ROW2 与 MIB_IPINTERFACE_ROW 全字段偏移，SDK ABI probe 成功；Windows Build 0 warnings/0 errors，现有测试 1 passed/1 skipped，Windows 只读 snapshot smoke test 成功，SHA-256 `871AE0C10AD9B12EF3B93A311E6CCF1B3910DA6D638C1EA11C29149868DD06B0`。Artifact ID `16655905805`，SHA-256 `4e5d3d0682159b434b93698a79be02e1a5caf3afa48a4aace5d50eb59ec464a8`。
-- Run #16（`49065160025`）追加枚举 size、NL_INTERFACE_OFFLOAD_ROD size、ZoneIndices 数量；Windows/Linux CI 均成功。Artifact ID `16655113149`，SHA-256 `e9db53e97e547eeba25e199fcbbdaf2ba5b813ceaeb77533ad8bc8dc813d948d`。
-- 新增 `tests/WindowsTunController.Audit.Tests/NativeAbiLayoutTests.cs`，覆盖 x64 ABI 关键结构尺寸、全字段偏移、动态表头首元素位置。
-- Run #17（`49065205985`）Windows/Linux CI 均成功：Windows Build 0 warnings/0 errors，4 passed/1 skipped（非 Windows 主机 guard 在 Windows runner 按预期跳过），只读 snapshot smoke test 成功，SHA-256 `B6ED1374243FE13A22F42375D4C71D2D7C7F3A50F0B8EB92D32994DF16E3D7B0`；Linux 5 passed/0 failed。Artifact ID `16655876237`，SHA-256 `65af709d179f12c553a3f954d865ee7d62f47c42490e9742418a77c57fdaf16f`。
-- ABI 基线仅代表本次 x64 Windows Server 2025 runner 的 SDK/ABI；不能写成 Windows 10/11 桌面实机验收。
-- 完整实测值与字段偏移已写入 `docs/P0-01-NATIVE-API-RESEARCH.md`。当前 ABI Probe 与 C# Marshal layout contract 首轮通过；原生路由采集仍未实现。
-- Run #11/#12/#15/#16/#17：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49064640608 、https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49064953040 、https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065093982 、https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065160025 、https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065205985
+真实 CI 证据：
+- Run #28（49065627815）：Windows/Linux Build/Test 成功；Windows 原生 route/interface metric smoke test 成功；snapshot SHA-256 56BD6F4D597AA218C4A5C75C10009DBFCBD0D36B0EF7B86FA29EF1ECD3E21EFF。
+- Run #29（49065765606）：Windows runner 实际采集 IPv4 路由 18 条、IPv6 路由 8 条；IPv4 metric 3 条、IPv6 metric 3 条；相关 coverage 全部 collected；snapshot SHA-256 262047FCEACFE2A453025ECB846038FBE2BD3963277DD7BBE6659FA16D625760。
+- Run #30（49065922242）：Windows Build 0 warnings/0 errors；Windows Test 9 passed/1 skipped；Linux Test 10 passed/0 failed；Windows smoke test 验证 26 条路由地址/前缀/metric 关联和 combined metric，26/26 全部通过。采集数量仍为 IPv4 routes 18、IPv6 routes 8、IPv4 metrics 3、IPv6 metrics 3；snapshot SHA-256 06AE991138E94CD05F07B1F91D15B7CD5D6D6AD8AE3307D9A1826036FFA1FF85。
 
-## 当前未完成项
+Run 链接：
+- Run #28：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065627815
+- Run #29：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065765606
+- Run #30：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065922242
 
-- Run #12 Windows job 最终结果与 Windows-only smoke test。
-- Windows 10/11 真实机器验收及原始 JSON/SHA-256 证据。
-- IPv4/IPv6 路由采集（ABI 与 C# layout contract 已首轮验证；尚未实现 `GetIpForwardTable2` / `FreeMibTable` wrapper）。
-- 接口 metric 与实际选路（`GetIpInterfaceTable`、`GetBestRoute2`）。
-- 网络变化通知及取消/生命周期管理。
-- 前后快照差异与长期审计记录。
-- P0 全部完成后才进入 P1 冲突检测。
+为避免公开 GitHub Actions artifact 暴露 runner 的完整网络地址和路由信息，目前只在 CI 日志保存采集数量、覆盖状态和 SHA-256，不上传完整网络快照 JSON。
 
-## 下一轮唯一接续任务
+## 5. 当前未完成项
 
-P0-01 下一步：扩展 ABI 探针输出 MIB_IPFORWARD_ROW2 与 MIB_IPINTERFACE_ROW 全字段偏移，确认动态数组首元素布局/步长；随后增加 C# Marshal 布局对照测试。未完成这些校验前，不实现原生路由表解析。
+- GetBestRoute2：单独查询指定目的地址的系统实际选路，不能把路由表候选项冒充最终选路。
+- 网络变化通知：注册、取消、并发、生命周期、重复通知和关闭竞态。
+- WFP 只读枚举。
+- 快照前后差异、稳定身份关联和长期审计。
+- Windows 10/11 桌面实机测试；GitHub runner 是 Windows Server 2025，不能冒充桌面验收。
+- 更广的真实测试矩阵：无 VPN、单/双 VPN、强制退出、服务崩溃、虚拟网卡消失、网络切换、DHCP、休眠恢复、IPv4/IPv6、DNS 变化、第三方升级/卸载。
+- P0 全部验收前不进入 P1 冲突检测，更不进入主动保护写操作。
 
-## 协作规则
+## 6. 下一项唯一接续任务
 
-证据优先；计划不算交付；不虚报测试或 Windows 验收；不修改无关模块；发现问题如实登记；先观察后干预；不确认所有权与授权不得写系统状态。
+P0-03：实现只读 GetBestRoute2 查询并增加独立测试与 Windows smoke test。必须把指定目的地址的查询结果单独建模，与 GetIpForwardTable2 返回的候选路由集合明确区分；不修改系统状态。之后再处理网络变化通知和前后快照差异。
+
+## 7. 协作规则
+
+证据优先；计划不算交付；不虚报测试、CI 或 Windows 实机验收；不修改无关模块；发现问题如实登记；先观察后干预；不确认所有权与授权不得写系统状态。每轮争取完成 1～2 项真实工程任务，未完成事项必须保留并由下一轮接续。
