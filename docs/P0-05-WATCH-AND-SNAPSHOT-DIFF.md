@@ -34,10 +34,11 @@ NetworkSnapshotDiffer 当前比较：
 
 ## 3. 回调与关闭边界
 
-- callback 只复制必要字段、入队并发出唤醒信号；不重采集、不比较快照、不调用系统写 API。
-- 多个 callback 可并发，使用 ConcurrentQueue 和 AutoResetEvent。
+- callback 入口通过 ResolveContext 原子取得一个活动 lease；回调只复制必要字段、入队并发出唤醒信号，不重采集、不比较快照、不调用系统写 API。
+- Route 和 interface callback 都在 finally 中释放且只释放一次 lease；多个 callback 可并发，使用 ConcurrentQueue 和 AutoResetEvent。
 - watch loop 在 callback 外执行 debounce、snapshot collection 和 diff。
-- 停止时先取消通知，取消成功后再排空队列并采集最终快照。
+- Stop 取消期间仍允许 callback 入队；两项 native cancel 成功后才关闭新 lease admission，并等待已进入 callback 的 lease 全部退出。
+- Stop 等待 callback drain 完成后才释放事件对象；watch 随后排空最终队列并采集最终快照，避免关闭竞态丢失已接受的 callback。
 - 不因收到通知就假定系统状态一定变化；最终以实际前后快照为准。
 
 ## 4. 测试证据
