@@ -14,11 +14,11 @@
 #include <type_traits>
 
 #define PRINT_TYPE(Type) \
-    std::printf("sizeof." #Type "=%zu\\n", sizeof(Type)); \
-    std::printf("alignof." #Type "=%zu\\n", alignof(Type))
+    std::printf("sizeof." #Type "=%zu\n", sizeof(Type)); \
+    std::printf("alignof." #Type "=%zu\n", alignof(Type))
 
 #define PRINT_OFFSET(Type, Field) \
-    std::printf("offsetof." #Type "." #Field "=%zu\\n", offsetof(Type, Field))
+    std::printf("offsetof." #Type "." #Field "=%zu\n", offsetof(Type, Field))
 
 int main()
 {
@@ -27,7 +27,7 @@ int main()
     static_assert(std::is_standard_layout_v<MIB_IPINTERFACE_ROW>);
     static_assert(std::is_standard_layout_v<MIB_IPINTERFACE_TABLE>);
 
-    std::printf("pointer.size=%zu\\n", sizeof(void*));
+    std::printf("pointer.size=%zu\n", sizeof(void*));
 
     PRINT_TYPE(NET_LUID);
     PRINT_TYPE(SOCKADDR_INET);
