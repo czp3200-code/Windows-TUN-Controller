@@ -106,6 +106,18 @@ public sealed class NetworkSnapshotDifferTests
         Assert.AreEqual(JsonValueKind.Array, afterPayload.RootElement.ValueKind);
         Assert.AreEqual(2, beforePayload.RootElement.GetArrayLength());
         Assert.AreEqual(2, afterPayload.RootElement.GetArrayLength());
+        CollectionAssert.AreEqual(
+            new uint[] { 5, 7 },
+            beforePayload.RootElement.EnumerateArray()
+                .Select(item => item.GetProperty("routeMetricOffset").GetUInt32())
+                .Order()
+                .ToArray());
+        CollectionAssert.AreEqual(
+            new uint[] { 5, 8 },
+            afterPayload.RootElement.EnumerateArray()
+                .Select(item => item.GetProperty("routeMetricOffset").GetUInt32())
+                .Order()
+                .ToArray());
         Assert.AreEqual(1, changed.Differences.Count(item => item.Kind == "route" && item.ChangeType == "changed"));
     }
 
