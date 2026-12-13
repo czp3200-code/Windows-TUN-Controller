@@ -118,7 +118,7 @@ public static class GitHubActionsEvidenceVerifier
         }
         catch (Exception exception) when (
             exception is JsonException or InvalidOperationException or FormatException or
-            KeyNotFoundException or ArgumentException or OverflowException or IOException)
+            KeyNotFoundException or ArgumentException or OverflowException or IOException or InvalidDataException)
         {
             return false;
         }
