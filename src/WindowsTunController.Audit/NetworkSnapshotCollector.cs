@@ -1,4 +1,5 @@
 using System.Net.NetworkInformation;
+using System.Runtime.Versioning;
 using WindowsTunController.Audit.Models;
 
 namespace WindowsTunController.Audit;
