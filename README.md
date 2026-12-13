@@ -13,6 +13,7 @@ The .NET 10 CLI currently collects:
 - IPv4/IPv6 interface metrics through GetIpInterfaceTable.
 - Route/interface metric association using address family, interface LUID and interface index.
 - Optional GetBestRoute2 queries for explicitly supplied destination addresses. These are interface-constrained queries, not a claim of one global route winner.
+- An internal NetworkChangeMonitor that registers read-only route and interface change notifications and cancels both registrations safely; it is not yet integrated into a long-running watch command.
 
 The native ABI is currently verified for x64. Unsupported architectures are reported as unsupported rather than parsed using guessed layouts.
 
@@ -49,14 +50,14 @@ Without --best-route, no GetBestRoute2 query is made. If --best-route is supplie
 
 ## Verification status
 
-GitHub Actions has verified the native ABI probe, C# Marshal layout contract, read-only route/metric collection, route/interface metric joins, and interface-constrained GetBestRoute2 loopback queries on a Windows Server 2025 x64 runner.
+GitHub Actions has verified the native ABI probe, C# Marshal layout contract, read-only route/metric collection, route/interface metric joins, interface-constrained GetBestRoute2 loopback queries, and route/interface notification registration plus cancellation on a Windows Server 2025 x64 runner.
 
 This is not Windows 10/11 desktop acceptance. Real Windows 10/11 hardware and third-party VPN/TUN scenarios remain outstanding.
 
 ## Remaining P0 work
 
 - Investigate GetBestRoute2 ERROR_INVALID_PARAMETER results on some non-loopback interfaces.
-- Implement and test network-change notifications and cancellation/lifecycle handling.
+- Integrate the tested network-change monitor into a long-running watch loop, with event coalescing, snapshot refresh and before/after change tracking; test real naturally occurring events.
 - Add read-only WFP inventory.
 - Add before/after snapshot comparison and stable change tracking.
 - Run the full Windows 10/11 desktop test matrix, including VPN start/stop, forced exit, network switching, DHCP, sleep/resume, IPv4/IPv6 and DNS changes.
