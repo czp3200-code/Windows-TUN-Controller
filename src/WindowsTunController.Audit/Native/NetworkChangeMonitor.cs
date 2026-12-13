@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
-using System.Net;
 using System.Runtime.InteropServices;
 using WindowsTunController.Audit.Models;
 
@@ -292,14 +291,16 @@ internal sealed class NetworkChangeMonitor : IDisposable
             }
             else
             {
-                var row = Marshal.PtrToStructure<NativeMibIpInterfaceRow>(rowPointer);
+                var family = unchecked((ushort)Marshal.ReadInt16(rowPointer, 0));
+                var interfaceLuid = unchecked((ulong)Marshal.ReadInt64(rowPointer, 8));
+                var interfaceIndex = unchecked((uint)Marshal.ReadInt32(rowPointer, 16));
                 changeEvent = new NetworkChangeEvent(
                     "interface",
                     notificationType,
                     notificationType == MibInitialNotification,
-                    GetFamilyName(row.Family),
-                    row.InterfaceLuid.Value,
-                    row.InterfaceIndex,
+                    GetFamilyName(family),
+                    interfaceLuid,
+                    interfaceIndex,
                     null,
                     null,
                     DateTimeOffset.UtcNow,
