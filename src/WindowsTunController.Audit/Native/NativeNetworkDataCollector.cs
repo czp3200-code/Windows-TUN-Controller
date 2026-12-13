@@ -309,7 +309,7 @@ internal sealed class NativeNetworkDataCollector
                 {
                     errors.Add(ToError(scope, exception));
                     results.Add(new BestRouteQuerySnapshot(
-                        destination.ToString(), familyName, "interface-index",
+                        destination.ToString(), familyName, "interface-luid",
                         networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
                         "error", null, null, null, exception.Message));
                     continue;
@@ -320,9 +320,10 @@ internal sealed class NativeNetworkDataCollector
                 NativeSockaddrInet bestSourceAddress;
                 try
                 {
+                    var interfaceLuid = new NativeNetLuid { Value = networkInterface.InterfaceLuid };
                     status = IpHelperNativeMethods.GetBestRoute2(
-                        IntPtr.Zero,
-                        networkInterface.InterfaceIndex,
+                        ref interfaceLuid,
+                        0,
                         IntPtr.Zero,
                         ref nativeDestination,
                         0,
