@@ -169,5 +169,15 @@ jobs:
           if ($watchRecords[0].type -ne 'baseline') { throw 'The first watch JSONL record is not a baseline.' }
           foreach ($record in $watchRecords) {
             if ($record.type -notin @('baseline', 'diff')) { throw "Unknown watch record type: $($record.type)" }
+            if ($record.type -eq 'diff') {
+              "Watch diff signal count: $($record.diff.signals.Count)"
+              "Watch state difference count: $($record.diff.differences.Count)"
+              if ($record.diff.signals.Count -gt 0) {
+                $record.diff.signals | Group-Object source, notificationType, isInitialNotification | Select-Object Name, Count | Format-Table -AutoSize
+              }
+              if ($record.diff.differences.Count -gt 0) {
+                $record.diff.differences | Group-Object kind, changeType | Select-Object Name, Count | Format-Table -AutoSize
+              }
+            }
           }
           "Watch JSONL records: $($watchRecords.Count)"
