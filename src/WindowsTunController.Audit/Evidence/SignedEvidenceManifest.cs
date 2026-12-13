@@ -118,6 +118,10 @@ public sealed record SignedEvidenceManifest(
         {
             return false;
         }
+        catch (CryptographicException)
+        {
+            return false;
+        }
     }
 
     private byte[] GetCanonicalPayload()
@@ -151,8 +155,8 @@ public sealed record SignedEvidenceManifest(
         writer.Write(bytes);
     }
 
-    private static bool IsSha256Hex(string value) =>
-        value.Length == 64 && value.All(Uri.IsHexDigit);
+    private static bool IsSha256Hex(string? value) =>
+        value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     private static void ValidateMetadata(
         string repository,
