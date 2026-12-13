@@ -68,6 +68,9 @@ NetworkSnapshotDiffer 当前比较：
 
 - Run 49078940811（提交 e3f5605）：watch 在最终 Stop/drain/snapshot 后输出 `Network callback errors: 0`；若 callback error count 非零则返回失败状态。Windows Build 0 warnings/0 errors，Test 26 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/6 skipped/0 failed。Windows 只读 smoke：26 条 route/interface metric 关联、2 次 GetBestRoute2 成功、default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅 baseline，callback errors=0。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49078940811。
 
+- Run 49079233917（提交 3f89c59）：修正 soak workflow 的 callback-error 输出断言，完整 120 秒运行通过；检查到 Network callback errors: 0，JSONL 1 条 baseline、0 条 diff、0 个通知信号，记录解析成功，未修改系统网络配置。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49079233917。
+- workflow 断言调试记录：Run 49078890328 因第一次脚本编辑生成无效 workflow 内容而在 job 创建前失败；Run 49078941674 的严格整行匹配未考虑 PowerShell 合并 stderr 时的 ANSI 颜色控制码而失败。修正为对合并输出做子串匹配后，Run 49079233917 通过。前两次失败不计为 soak 验证。
+
 当前 CI 证明有界 watch 启停、baseline JSONL、无变化窗口零误报和差异器回归；没有证明真实 route/interface 变化事件已被正确触发和处理。未人为修改系统网络状态来制造事件。
 
 ## 5. 未完成
