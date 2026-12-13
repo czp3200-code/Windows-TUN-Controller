@@ -17,6 +17,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
     private readonly object _lifecycleGate = new();
     private GCHandle _contextHandle;
     private int _contextHandleAllocated;
+    private int _contextDisposed;
     private IntPtr _routeNotificationHandle;
     private IntPtr _interfaceNotificationHandle;
     private int _started;
@@ -34,6 +35,10 @@ internal sealed class NetworkChangeMonitor : IDisposable
             }
 
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (Volatile.Read(ref _contextDisposed) != 0)
+            {
+                throw new InvalidOperationException("A stopped network change monitor cannot be restarted.");
+            }
             if (Interlocked.CompareExchange(ref _started, 1, 0) != 0)
             {
                 throw new InvalidOperationException("This network change monitor can only be started once.");
@@ -176,10 +181,17 @@ internal sealed class NetworkChangeMonitor : IDisposable
                 Volatile.Read(ref _routeNotificationHandle) == IntPtr.Zero &&
                 Volatile.Read(ref _interfaceNotificationHandle) == IntPtr.Zero;
 
-            if (stopped && Interlocked.Exchange(ref _contextHandleAllocated, 0) == 1)
+            if (stopped)
             {
-                _contextHandle.Free();
-                _context.Dispose();
+                if (Interlocked.Exchange(ref _contextHandleAllocated, 0) == 1)
+                {
+                    _contextHandle.Free();
+                }
+
+                if (Interlocked.Exchange(ref _contextDisposed, 1) == 0)
+                {
+                    _context.Dispose();
+                }
             }
 
             return new NetworkChangeStopResult(
