@@ -549,6 +549,47 @@ public sealed class SignedEvidenceManifestTests
     }
 
     [TestMethod]
+    public void Persistent_revocation_rejects_default_timestamp()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new PersistentEvidenceKeyRevocationStore(Path.Combine(directory, "revocations.jsonl"));
+            Assert.ThrowsException<ArgumentOutOfRangeException>(() => store.Revoke("key-a", default));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Persistent_revocation_journal_fails_closed_on_null_hash_field()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
+        var journal = Path.Combine(directory, "revocations.jsonl");
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var record = "{\"schemaVersion\":1,\"sequence\":1,\"keyId\":\"key-a\",\"revokedAtUtc\":\"2026-12-13T11:00:00+00:00\",\"previousHash\":\"" + new string('0', 64) + "\",\"recordHash\":null}\n";
+            File.WriteAllText(journal, record, new UTF8Encoding(false));
+
+            var store = new PersistentEvidenceKeyRevocationStore(journal);
+            Assert.ThrowsException<InvalidDataException>(() => store.IsRevoked("key-a"));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
     public void Independent_high_water_anchor_rejects_a_rolled_back_local_journal()
     {
         var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
