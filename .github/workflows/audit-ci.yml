@@ -196,7 +196,7 @@ jobs:
           }
 
           $watchPath = Join-Path $env:RUNNER_TEMP 'windows-tun-controller-watch.jsonl'
-          dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --watch --watch-for-seconds 2 --output $watchPath
+          dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --watch --watch-for-seconds 10 --output $watchPath
           $watchLines = @(Get-Content $watchPath)
           if ($watchLines.Count -lt 1) { throw 'Watch mode did not write its baseline record.' }
           $watchRecords = @($watchLines | ForEach-Object { $_ | ConvertFrom-Json })
@@ -214,4 +214,4 @@ jobs:
               }
             }
           }
-          "Watch JSONL records: $($watchRecords.Count)"
+          "Watch JSONL records: $($watchRecords.Count) (10-second bounded session)"
