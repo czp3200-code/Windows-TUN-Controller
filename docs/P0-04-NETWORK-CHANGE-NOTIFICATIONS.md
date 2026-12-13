@@ -16,16 +16,15 @@ CancelMibChangeNotify2 不得从同一 NotificationHandle 当前正在执行的�
 ## 2. 当前实现约束
 
 - Route 和 interface callback delegate 由静态字段强引用，避免委托被 GC 回收。
-- CallerContext 仍由 GCHandle 提供不透明标识和根引用；回调不再直接调用 GCHandle.FromIntPtr，而是通过静态 ConcurrentDictionary 将 CallerContext 解析为 CallbackContext。
-- 两项通知均成功取消后，先从回调注册表移除 CallerContext，再释放 GCHandle 和等待事件对象。取消失败时保留注册表项、句柄和上下文，允许重试。
-- 该注册表使取消完成后才进入的迟到回调查找失败并直接返回；已经解析到上下文的回调则持有强引用，不会因注册表移除而丢失对象。回调与 Dispose 并发时，CallbackContext 内部已释放等待句柄可能导致的异常仍被 native callback 边界捕获。
-- 回调不调用用户代码、不执行取消、不等待锁；只复制必要字段并写入 ConcurrentQueue。
-- route callback 在回调期间复制路由行的地址族、接口身份、目的前缀和下一跳；不释放 Row。
+- CallerContext 由 GCHandle 提供不透明标识和根引用；静态 ConcurrentDictionary 将 CallerContext 映射到 CallbackContext。
+- ResolveContext 在注册表锁内查找上下文并获取且只获取一个 active-callback lease；Route 和 interface callback 都在 finally 中恰好释放一次 lease。
+- callback 只复制必要字段并写入 ConcurrentQueue；不获取生命周期锁、不调用用户代码、不执行取消或其他 native API。注册表锁和 callback gate 只用于短暂的上下文解析/租约计数，不在回调中等待 native 操作。
+- route callback 在回调期间复制路由行的地址族、接口身份、目的前缀和下一跳；不释放 OS-owned Row。
 - interface callback 只读取 Family、InterfaceLuid、InterfaceIndex。该回调 Row 可能需要 GetIpInterfaceEntry 才能获取完整信息，本项目当前只需要稳定身份字段，因此不读取其余字段。
-- Route 和 interface 回调可并发，使用 ConcurrentQueue 收集事件。
-- Stop 先设置 stopping 标志，再从外部线程调用 CancelMibChangeNotify2。
-- 两项取消均成功后，先移除回调注册表项，再释放 GCHandle 和等待事件对象。
-- 任一取消失败时保留未取消句柄、注册表项和 CallbackContext，允许重试；不提前释放仍可能被回调使用的上下文。
+- Stop 不在取消开始前关闭 callback admission；这样取消过程中的通知仍可入队，避免提前丢弃待排空事件。
+- Stop 从回调之外调用两项 CancelMibChangeNotify2。若任一取消失败，保留未取消句柄、注册表项和 CallbackContext，允许重试。
+- 两项取消均成功后，在注册表锁内移除 CallerContext 并关闭 callback admission；随后释放注册表锁，在锁外等待已取得的 callback leases 全部退出；最后才释放 GCHandle 和等待事件对象。
+- 注册表移除与 callback lease 获取在同一注册表锁下串行化：迟到回调无法取得已移除的上下文；已取得 lease 的回调则必须先退出，Stop 才能释放其使用的同步对象。
 - 注册第二项通知失败时，尝试取消第一项已成功注册的通知；清理失败会作为 AggregateException 暴露。
 - 回调异常被捕获并计数，不允许异常穿越 native callback 边界。
 
@@ -51,11 +50,13 @@ Run 49067944732：
 首轮失败历史：
 - Run 49067700720：Windows 测试失败，实际收到 4 次初始通知，而旧断言只期待 2 次。没有忽略多余回调；按 AF_UNSPEC 的 IPv4/IPv6 行为修正计数和断言，后续 Run 49067944732 通过。
 
-### 迟到回调边界（提交 60c9fba / 66c2100）
+### callback lease 与关闭竞态加固（提交 60c9fba、8b858eb、9ff8d49、82fc18f、8f868cd、26e3828）
 
-Microsoft 对 CancelMibChangeNotify2 的说明明确其职责是 deregister 通知，并禁止在同一回调线程中调用；文档没有明确承诺成功返回时所有已进入或排队的 callback 都已完全退出。因此实现不再把 GCHandle.FromIntPtr 的调用与 GCHandle.Free 的时序安全寄托在该假设上：callback 通过并发注册表查找上下文，成功取消后移除条目，迟到 callback 无法再取得已释放上下文。测试 Late_callbacks_after_stop_cannot_resolve_a_released_context 在 Windows runner 上通过反射捕获 CallerContext，Stop 后验证 ResolveContext 返回 null，并直接调用 callback trampoline 验证其被忽略。此测试验证的是迟到回调入口的安全边界，不是实际网络变化事件。
-
-- Run 49076902608（提交 9014d88）：Windows Build 0 warnings/0 errors，Test 26 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/6 skipped/0 failed（Windows 原生通知测试在 Linux 跳过）。新增测试在真实 Windows runner 上验证 Stop 后 route/interface callback 均无法再解析已释放的 CallerContext，直接调用两个 callback trampoline 均被安全忽略；Windows ABI probe 成功，26 条 route/interface metric 关联、2 次 GetBestRoute2 查询成功、default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅 baseline。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076902608。
+- 先前只依赖 GCHandle 在取消成功后释放，无法显式表示已经进入 callback 的执行期；新增 CallbackContexts 注册表和 active-callback lease。
+- 初次实现发现 OnInterfaceChange 在 ResolveContext 已取得 lease 后又重复 TryEnterCallback，导致每个接口通知多留一个 lease，Stop 永远等待不到零。提交 26e3828 删除重复获取；两个 callback 入口现在都由 ResolveContext 获取一次，并在 finally 中释放一次。
+- Stop 在取消期间继续允许 callback 入队；两项取消成功后移除注册表映射、停止新 lease，再在注册表锁外等待活动 lease 清零，然后释放 GCHandle 和同步对象。这样既不丢弃取消窗口内收到的信号，也不会在 callback 仍使用上下文时释放其资源。
+- 测试 Callback_context_drains_active_leases_and_ignores_late_callbacks 直接调用 route/interface callback trampoline（row pointer 为 null），确认各自各入队一条事件；随后验证活动 lease 阻止 drain 提前完成、lease 释放后 drain 完成，Stop 后两个迟到 callback 都被忽略。此为明确标注的 callback 生命周期注入测试，不是实际网络变化事件。
+- Run #49077969761（提交 9feaa1c）：Windows Build 0 warnings/0 errors，Test 26 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/6 skipped/0 failed（Windows 原生通知测试在 Linux 跳过）。Windows ABI probe 成功；只读 smoke 验证 26 条 route/interface metric 关联、2 次 GetBestRoute2 成功、IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 只有 baseline，未观察到真实变化事件。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49077969761。
 
 ## 5. 后续加固与验证
 
