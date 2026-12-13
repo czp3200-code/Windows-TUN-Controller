@@ -9,6 +9,7 @@ public sealed record NetworkSnapshot(
     IReadOnlyList<NetworkAdapterSnapshot> Adapters,
     IReadOnlyList<IpRouteSnapshot> Routes,
     IReadOnlyList<IpInterfaceMetricSnapshot> InterfaceMetrics,
+    IReadOnlyList<BestRouteQuerySnapshot> BestRouteQueries,
     IReadOnlyList<CollectionError> Errors);
 
 public sealed record CapabilityStatus(
@@ -63,3 +64,15 @@ public sealed record IpInterfaceMetricSnapshot(
     uint Metric,
     bool UseAutomaticMetric,
     uint NlMtu);
+
+public sealed record BestRouteQuerySnapshot(
+    string DestinationAddress,
+    string AddressFamily,
+    string SelectionScope,
+    ulong InterfaceLuid,
+    uint InterfaceIndex,
+    string Status,
+    string? BestSourceAddress,
+    IpRouteSnapshot? BestRoute,
+    uint? ErrorCode,
+    string? ErrorMessage);
