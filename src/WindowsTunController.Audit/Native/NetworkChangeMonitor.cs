@@ -141,8 +141,6 @@ internal sealed class NetworkChangeMonitor : IDisposable
     {
         lock (_lifecycleGate)
         {
-            _context.MarkStopping();
-
             uint? routeStatus = null;
             uint? interfaceStatus = null;
             var errors = new List<string>();
@@ -189,21 +187,23 @@ internal sealed class NetworkChangeMonitor : IDisposable
                 Volatile.Read(ref _routeNotificationHandle) == IntPtr.Zero &&
                 Volatile.Read(ref _interfaceNotificationHandle) == IntPtr.Zero;
 
-            if (stopped)
+            if (stopped && Interlocked.Exchange(ref _contextDisposed, 1) == 0)
             {
+                // Stop new callback entries, then wait for callbacks that already acquired
+                // a lease before disposing callback-owned synchronization objects.
+                if (Volatile.Read(ref _contextHandleAllocated) == 1)
+                {
+                    CallbackContexts.TryRemove(GCHandle.ToIntPtr(_contextHandle), out _);
+                }
+
+                _context.StopAcceptingCallbacksAndWait();
+
                 if (Interlocked.Exchange(ref _contextHandleAllocated, 0) == 1)
                 {
-                    // Callback entry resolves through this registry, not GCHandle.FromIntPtr.
-                    // Removing the entry makes late callbacks harmless; callbacks that already
-                    // resolved it retain a strong local reference to the context.
-                    CallbackContexts.TryRemove(GCHandle.ToIntPtr(_contextHandle), out _);
                     _contextHandle.Free();
                 }
 
-                if (Interlocked.Exchange(ref _contextDisposed, 1) == 0)
-                {
-                    _context.Dispose();
-                }
+                _context.Dispose();
             }
 
             return new NetworkChangeStopResult(
@@ -233,7 +233,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
     private static void OnRouteChange(IntPtr callerContext, IntPtr rowPointer, int notificationType)
     {
         var context = ResolveContext(callerContext);
-        if (context is null || context.IsStopping)
+        if (context is null || !context.TryEnterCallback())
         {
             return;
         }
@@ -279,12 +279,16 @@ internal sealed class NetworkChangeMonitor : IDisposable
         {
             context.RecordCallbackError();
         }
+        finally
+        {
+            context.ExitCallback();
+        }
     }
 
     private static void OnInterfaceChange(IntPtr callerContext, IntPtr rowPointer, int notificationType)
     {
         var context = ResolveContext(callerContext);
-        if (context is null || context.IsStopping)
+        if (context is null || !context.TryEnterCallback())
         {
             return;
         }
@@ -330,6 +334,10 @@ internal sealed class NetworkChangeMonitor : IDisposable
         {
             context.RecordCallbackError();
         }
+        finally
+        {
+            context.ExitCallback();
+        }
     }
 
     private static CallbackContext? ResolveContext(IntPtr callerContext)
@@ -355,14 +363,15 @@ internal sealed class NetworkChangeMonitor : IDisposable
     {
         private readonly ManualResetEventSlim _initialNotificationsReceived = new(false);
         private readonly AutoResetEvent _changeAvailable = new(false);
+        private readonly object _callbackGate = new();
         private int _initialNotificationsRemaining;
         private int _initialNotificationsRequested;
-        private int _stopping;
+        private int _activeCallbacks;
+        private bool _acceptingCallbacks = true;
         private int _callbackErrorCount;
 
         internal ConcurrentQueue<NetworkChangeEvent> Events { get; } = new();
         internal int CallbackErrorCount => Volatile.Read(ref _callbackErrorCount);
-        internal bool IsStopping => Volatile.Read(ref _stopping) != 0;
 
         internal void ConfigureInitialNotifications(bool requested)
         {
@@ -396,7 +405,44 @@ internal sealed class NetworkChangeMonitor : IDisposable
             }
         }
 
-        internal void MarkStopping() => Volatile.Write(ref _stopping, 1);
+        internal bool TryEnterCallback()
+        {
+            lock (_callbackGate)
+            {
+                if (!_acceptingCallbacks)
+                {
+                    return false;
+                }
+
+                _activeCallbacks++;
+                return true;
+            }
+        }
+
+        internal void ExitCallback()
+        {
+            lock (_callbackGate)
+            {
+                _activeCallbacks--;
+                if (_activeCallbacks == 0)
+                {
+                    System.Threading.Monitor.PulseAll(_callbackGate);
+                }
+            }
+        }
+
+        internal void StopAcceptingCallbacksAndWait()
+        {
+            lock (_callbackGate)
+            {
+                _acceptingCallbacks = false;
+                while (_activeCallbacks > 0)
+                {
+                    System.Threading.Monitor.Wait(_callbackGate);
+                }
+            }
+        }
+
         internal void RecordCallbackError() => Interlocked.Increment(ref _callbackErrorCount);
 
         public void Dispose()
