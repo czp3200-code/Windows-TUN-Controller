@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：`czp3200-code/Windows-TUN-Controller`
 当前分支：`main`
-当前 HEAD：`bde789178dc0e1be0f36bc3b04d906abc5e4eb41`（ABI 探针换行修复提交；账本更新后以 main 实际 HEAD 为准）
+当前 HEAD（本次账本更新前）：`280c57d58ff94ddb27cde134a4149ed24b10f142`；本次账本提交后以 main 最新 HEAD 为准。
 
 ## 产品边界（不可越过）
 
@@ -54,11 +54,24 @@ https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49064158874
 - x64 Windows SDK 实测布局：`NET_LUID` size/alignment 8/8；`SOCKADDR_INET` 28/4；`IP_ADDRESS_PREFIX` 32/4（Prefix offset 0，PrefixLength offset 28）；`MIB_IPFORWARD_ROW2` 104/8（InterfaceLuid 0、InterfaceIndex 8、DestinationPrefix 12、NextHop 44、SitePrefixLength 72、Metric 84、Protocol 88、Origin 100）；`MIB_IPFORWARD_TABLE2` 112/8（NumEntries 0、Table 8）；`MIB_IPINTERFACE_ROW` 168/8（Family 0、InterfaceLuid 8、InterfaceIndex 16、Metric 148、NlMtu 152）；`MIB_IPINTERFACE_TABLE` 176/8（NumEntries 0、Table 8）。这些值只代表本次 x64 Windows runner SDK 环境，尚未构成 Windows 10/11 桌面实机验收。
 - 当前探针只输出了关键字段偏移，尚未输出所有结构字段偏移；在 C# 原生布局实现前，仍需扩展全字段偏移检查，并验证数组首元素步长及 Marshal 对照测试。
 
+
+### 后续 ABI 与 Marshal 验证（Run #12、#15、#16、#17）
+
+- Run #11（`49064640608`）Windows/Linux CI 均成功；最初 ABI artifact 可编译运行，但输出把换行写成字面量 `\\n`，该文件只保留为缺陷证据。
+- 修复提交 `bde789178dc0e1be0f36bc3b04d906abc5e4eb41` 修正输出换行。Run #12（`49064953040`）最终 Windows/Linux CI 均成功；修复后的 artifact ID `16654469698`，SHA-256 `c233acc04f9c406ba5ea949d7989e78a2985b54f7f719f60f62c4af872c91225`，已实际下载并核对多行输出。
+- Run #15（`49065093982`）完整输出 MIB_IPFORWARD_ROW2 与 MIB_IPINTERFACE_ROW 全字段偏移，SDK ABI probe 成功；Windows Build 0 warnings/0 errors，现有测试 1 passed/1 skipped，Windows 只读 snapshot smoke test 成功，SHA-256 `871AE0C10AD9B12EF3B93A311E6CCF1B3910DA6D638C1EA11C29149868DD06B0`。Artifact ID `16655905805`，SHA-256 `4e5d3d0682159b434b93698a79be02e1a5caf3afa48a4aace5d50eb59ec464a8`。
+- Run #16（`49065160025`）追加枚举 size、NL_INTERFACE_OFFLOAD_ROD size、ZoneIndices 数量；Windows/Linux CI 均成功。Artifact ID `16655113149`，SHA-256 `e9db53e97e547eeba25e199fcbbdaf2ba5b813ceaeb77533ad8bc8dc813d948d`。
+- 新增 `tests/WindowsTunController.Audit.Tests/NativeAbiLayoutTests.cs`，覆盖 x64 ABI 关键结构尺寸、全字段偏移、动态表头首元素位置。
+- Run #17（`49065205985`）Windows/Linux CI 均成功：Windows Build 0 warnings/0 errors，4 passed/1 skipped（非 Windows 主机 guard 在 Windows runner 按预期跳过），只读 snapshot smoke test 成功，SHA-256 `B6ED1374243FE13A22F42375D4C71D2D7C7F3A50F0B8EB92D32994DF16E3D7B0`；Linux 5 passed/0 failed。Artifact ID `16655876237`，SHA-256 `65af709d179f12c553a3f954d865ee7d62f47c42490e9742418a77c57fdaf16f`。
+- ABI 基线仅代表本次 x64 Windows Server 2025 runner 的 SDK/ABI；不能写成 Windows 10/11 桌面实机验收。
+- 完整实测值与字段偏移已写入 `docs/P0-01-NATIVE-API-RESEARCH.md`。当前 ABI Probe 与 C# Marshal layout contract 首轮通过；原生路由采集仍未实现。
+- Run #11/#12/#15/#16/#17：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49064640608 、https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49064953040 、https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065093982 、https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065160025 、https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065205985
+
 ## 当前未完成项
 
 - Run #12 Windows job 最终结果与 Windows-only smoke test。
 - Windows 10/11 真实机器验收及原始 JSON/SHA-256 证据。
-- IPv4/IPv6 路由采集（优先研究并正确实现 `GetIpForwardTable2` / `FreeMibTable`）。
+- IPv4/IPv6 路由采集（ABI 与 C# layout contract 已首轮验证；尚未实现 `GetIpForwardTable2` / `FreeMibTable` wrapper）。
 - 接口 metric 与实际选路（`GetIpInterfaceTable`、`GetBestRoute2`）。
 - 网络变化通知及取消/生命周期管理。
 - 前后快照差异与长期审计记录。
