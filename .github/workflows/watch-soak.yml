@@ -7,9 +7,13 @@ on:
       - .github/workflows/watch-soak.yml
       - src/WindowsTunController.Audit/Native/NetworkChangeMonitor.cs
       - src/WindowsTunController.Audit/Native/NativeNetworkDataCollector.cs
+      - src/WindowsTunController.Audit/Native/IpHelperNativeMethods.cs
+      - src/WindowsTunController.Audit/Native/IpHelperStructures.cs
+      - src/WindowsTunController.Audit/Models/NetworkSnapshot.cs
       - src/WindowsTunController.Audit/Program.cs
       - src/WindowsTunController.Audit/NetworkSnapshotCollector.cs
       - src/WindowsTunController.Audit/NetworkSnapshotDiffer.cs
+      - src/WindowsTunController.Audit/WindowsTunController.Audit.csproj
   workflow_dispatch:
   schedule:
     - cron: "0 7 * * *"
@@ -49,6 +53,23 @@ jobs:
 
           $records = @($watchLines | ForEach-Object { $_ | ConvertFrom-Json })
           if ($records[0].type -ne 'baseline') { throw 'The first watch soak record is not a baseline.' }
+
+          $baseline = $records[0].snapshot
+          if ($null -eq $baseline) { throw 'The baseline record has no snapshot.' }
+          if ($baseline.schemaVersion -ne 1) { throw "Unexpected baseline schema version: $($baseline.schemaVersion)" }
+          foreach ($field in @('adapters', 'routes', 'interfaceMetrics', 'coverage', 'errors', 'bestRouteQueries')) {
+            if ($null -eq $baseline.$field) { throw "The baseline snapshot is missing '$field'." }
+          }
+          if (@($baseline.errors).Count -gt 0) {
+            throw "The baseline snapshot contains $(@($baseline.errors).Count) collector error(s)."
+          }
+
+          "Baseline adapters: $(@($baseline.adapters).Count)"
+          "Baseline routes: $(@($baseline.routes).Count)"
+          "Baseline interface metrics: $(@($baseline.interfaceMetrics).Count)"
+          "Baseline coverage entries: $(@($baseline.coverage).Count)"
+          "Baseline best-route queries: $(@($baseline.bestRouteQueries).Count)"
+          "Baseline collector errors: $(@($baseline.errors).Count)"
 
           foreach ($record in $records) {
             if ($record.type -notin @('baseline', 'diff')) {
