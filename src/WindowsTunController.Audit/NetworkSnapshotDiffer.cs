@@ -90,7 +90,10 @@ internal static class NetworkSnapshotDiffer
             previous.CapturedAtUtc,
             current.CapturedAtUtc,
             signals?.ToArray() ?? [],
-            differences);
+            differences.OrderBy(item => item.Kind, StringComparer.Ordinal)
+                .ThenBy(item => item.Key, StringComparer.Ordinal)
+                .ThenBy(item => item.ChangeType, StringComparer.Ordinal)
+                .ToArray());
     }
 
     private static void AddCollectionDifferences<T>(
