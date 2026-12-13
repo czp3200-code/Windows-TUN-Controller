@@ -1,6 +1,5 @@
 #include <winsock2.h>
 #include <iphlpapi.h>
-#include <netioapi.h>
 
 #include <cstddef>
 #include <cstdio>
