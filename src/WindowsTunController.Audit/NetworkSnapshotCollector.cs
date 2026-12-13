@@ -40,6 +40,8 @@ public sealed class NetworkSnapshotCollector
             }
         }
 
+        var nativeData = new NativeNetworkDataCollector().Collect();
+
         return new NetworkSnapshot(
             SchemaVersion: 1,
             CapturedAtUtc: DateTimeOffset.UtcNow,
@@ -55,15 +57,14 @@ public sealed class NetworkSnapshotCollector
                     "Captured gateway addresses exposed by the managed API."),
                 new("dns-server-configuration", "collected",
                     "Captured per-interface DNS server addresses exposed by the managed API."),
-                new("ipv4-ipv6-routes", "not-implemented",
-                    "Native GetIpForwardTable2 integration is the next implementation step."),
-                new("interface-metrics", "not-implemented",
-                    "Native GetIpInterfaceTable/GetIpInterfaceEntry integration is pending."),
                 new("wfp-inventory", "not-implemented",
-                    "WFP enumeration is deliberately outside this initial read-only collector.")
+                    "WFP enumeration is deliberately outside this initial read-only collector."),
+                .. nativeData.Coverage
             ],
             Adapters: adapters,
-            Errors: errors);
+            Routes: nativeData.Routes,
+            InterfaceMetrics: nativeData.InterfaceMetrics,
+            Errors: errors.Concat(nativeData.Errors).ToArray());
     }
 
     [SupportedOSPlatform("windows")]
