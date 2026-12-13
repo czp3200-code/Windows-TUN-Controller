@@ -40,7 +40,7 @@ internal static class NetworkSnapshotDiffer
                 item.InterfaceIndex,
                 item.Protocol,
                 item.Origin),
-            Serialize,
+            SerializeRoute,
             differences);
 
         AddCollectionDifferences(
@@ -147,6 +147,26 @@ internal static class NetworkSnapshotDiffer
                     group.Select(serializer).OrderBy(value => value, StringComparer.Ordinal)),
                 StringComparer.Ordinal);
     }
+
+    private static string SerializeRoute(IpRouteSnapshot route) =>
+        JsonSerializer.Serialize(new
+        {
+            route.AddressFamily,
+            route.DestinationPrefix,
+            route.NextHop,
+            route.InterfaceLuid,
+            route.InterfaceIndex,
+            route.SitePrefixLength,
+            route.RouteMetricOffset,
+            route.Protocol,
+            route.Loopback,
+            route.AutoconfigureAddress,
+            route.Publish,
+            route.Immortal,
+            route.Origin,
+            route.InterfaceMetric,
+            route.CombinedMetric
+        }, JsonOptions);
 
     private static string SerializeAdapter(NetworkAdapterSnapshot adapter) =>
         JsonSerializer.Serialize(new
