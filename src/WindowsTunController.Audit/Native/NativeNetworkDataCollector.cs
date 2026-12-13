@@ -9,7 +9,7 @@ namespace WindowsTunController.Audit.Native;
 
 internal sealed class NativeNetworkDataCollector
 {
-    internal NativeNetworkDataSnapshot Collect()
+    internal NativeNetworkDataSnapshot Collect(IReadOnlyList<IPAddress>? bestRouteDestinations = null)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -48,16 +48,25 @@ internal sealed class NativeNetworkDataCollector
         var routes = ReadRoutes(metricLookup);
         if (routes.Error is not null) errors.Add(routes.Error);
 
+        var bestRouteQueries = QueryBestRoutes(
+            bestRouteDestinations,
+            interfaceMetrics,
+            out var bestRouteCoverage,
+            out var bestRouteErrors);
+        errors.AddRange(bestRouteErrors);
+
         var coverage = new[]
         {
             new CapabilityStatus("ipv4-ipv6-routes", routes.Status, routes.Detail),
             new CapabilityStatus("ipv4-interface-metrics", ipv4.Status, ipv4.Detail),
-            new CapabilityStatus("ipv6-interface-metrics", ipv6.Status, ipv6.Detail)
+            new CapabilityStatus("ipv6-interface-metrics", ipv6.Status, ipv6.Detail),
+            bestRouteCoverage
         };
 
         return new NativeNetworkDataSnapshot(
             routes.Rows,
             interfaceMetrics,
+            bestRouteQueries,
             coverage,
             errors);
     }
@@ -214,40 +223,10 @@ internal sealed class NativeNetworkDataCollector
                 {
                     var row = nativeRows[index];
                     var family = row.DestinationPrefix.Prefix.Family;
-                    var familyName = GetFamilyName(family);
-                    var destination = ToIpAddress(row.DestinationPrefix.Prefix);
-                    var nextHop = ToIpAddress(row.NextHop);
-
-                    if (destination.AddressFamily != nextHop.AddressFamily)
-                    {
-                        throw new InvalidDataException("Destination prefix and next-hop address families differ.");
-                    }
-
                     metrics.TryGetValue(
                         (family, row.InterfaceLuid.Value, row.InterfaceIndex),
                         out var interfaceMetric);
-
-                    ulong? combinedMetric = ComputeCombinedMetric(row.Metric, interfaceMetric?.Metric);
-
-                    rows.Add(new IpRouteSnapshot(
-                        familyName,
-                        $"{destination}/{row.DestinationPrefix.PrefixLength}",
-                        nextHop.ToString(),
-                        row.InterfaceLuid.Value,
-                        row.InterfaceIndex,
-                        row.SitePrefixLength,
-                        row.ValidLifetime,
-                        row.PreferredLifetime,
-                        row.Metric,
-                        row.Protocol,
-                        row.Loopback != 0,
-                        row.AutoconfigureAddress != 0,
-                        row.Publish != 0,
-                        row.Immortal != 0,
-                        row.Age,
-                        row.Origin,
-                        interfaceMetric?.Metric,
-                        combinedMetric));
+                    rows.Add(ProjectRoute(row, interfaceMetric));
                 }
                 catch (Exception exception)
                 {
@@ -269,6 +248,212 @@ internal sealed class NativeNetworkDataCollector
         {
             return Failed<IpRouteSnapshot>(scope, exception);
         }
+    }
+
+    private static IReadOnlyList<BestRouteQuerySnapshot> QueryBestRoutes(
+        IReadOnlyList<IPAddress>? destinations,
+        IReadOnlyList<IpInterfaceMetricSnapshot> interfaces,
+        out CapabilityStatus coverage,
+        out List<CollectionError> errors)
+    {
+        errors = [];
+        if (destinations is null || destinations.Count == 0)
+        {
+            coverage = new CapabilityStatus("best-route-query", "not-requested", "No destination address was supplied.");
+            return [];
+        }
+
+        var results = new List<BestRouteQuerySnapshot>();
+        foreach (var destination in destinations)
+        {
+            var familyName = destination.AddressFamily switch
+            {
+                AddressFamily.InterNetwork => "ipv4",
+                AddressFamily.InterNetworkV6 => "ipv6",
+                _ => throw new ArgumentException("Only IPv4 and IPv6 destinations are supported.", nameof(destinations))
+            };
+
+            var familyInterfaces = interfaces
+                .Where(item => item.AddressFamily == familyName)
+                .ToArray();
+
+            if (familyInterfaces.Length == 0)
+            {
+                results.Add(new BestRouteQuerySnapshot(
+                    destination.ToString(),
+                    familyName,
+                    "no-interface",
+                    0,
+                    0,
+                    "empty",
+                    null,
+                    null,
+                    null,
+                    "No interface metric row is available for this address family."));
+                continue;
+            }
+
+            foreach (var networkInterface in familyInterfaces)
+            {
+                var scope = $"get-best-route2:{destination}:{networkInterface.InterfaceIndex}";
+                NativeSockaddrInet nativeDestination;
+                try
+                {
+                    nativeDestination = ToSockaddrInet(destination);
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(ToError(scope, exception));
+                    results.Add(new BestRouteQuerySnapshot(
+                        destination.ToString(), familyName, "interface-index",
+                        networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
+                        "error", null, null, null, exception.Message));
+                    continue;
+                }
+
+                uint status;
+                NativeMibIpForwardRow2 bestRoute;
+                NativeSockaddrInet bestSourceAddress;
+                try
+                {
+                    status = IpHelperNativeMethods.GetBestRoute2(
+                        IntPtr.Zero,
+                        networkInterface.InterfaceIndex,
+                        IntPtr.Zero,
+                        ref nativeDestination,
+                        0,
+                        out bestRoute,
+                        out bestSourceAddress);
+                }
+                catch (EntryPointNotFoundException exception)
+                {
+                    errors.Add(ToError(scope, exception));
+                    results.Add(new BestRouteQuerySnapshot(
+                        destination.ToString(), familyName, "interface-index",
+                        networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
+                        "unsupported", null, null, null, exception.Message));
+                    continue;
+                }
+                catch (DllNotFoundException exception)
+                {
+                    errors.Add(ToError(scope, exception));
+                    results.Add(new BestRouteQuerySnapshot(
+                        destination.ToString(), familyName, "interface-index",
+                        networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
+                        "unsupported", null, null, null, exception.Message));
+                    continue;
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(ToError(scope, exception));
+                    results.Add(new BestRouteQuerySnapshot(
+                        destination.ToString(), familyName, "interface-index",
+                        networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
+                        "error", null, null, null, exception.Message));
+                    continue;
+                }
+
+                if (status != 0)
+                {
+                    var exception = new Win32Exception(
+                        unchecked((int)status),
+                        $"GetBestRoute2 returned {status} for interface {networkInterface.InterfaceIndex}.");
+                    var resultStatus = status == 50 ? "unsupported" : "error";
+                    errors.Add(ToError(scope, exception));
+                    results.Add(new BestRouteQuerySnapshot(
+                        destination.ToString(), familyName, "interface-index",
+                        networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
+                        resultStatus, null, null, status, exception.Message));
+                    continue;
+                }
+
+                try
+                {
+                    if (bestRoute.InterfaceIndex != networkInterface.InterfaceIndex ||
+                        bestRoute.InterfaceLuid.Value != networkInterface.InterfaceLuid)
+                    {
+                        throw new InvalidDataException("GetBestRoute2 returned a route for a different interface than the requested interface.");
+                    }
+
+                    var sourceAddress = ToIpAddress(bestSourceAddress);
+                    if (sourceAddress.AddressFamily != destination.AddressFamily)
+                    {
+                        throw new InvalidDataException("GetBestRoute2 returned a best source address with a different address family.");
+                    }
+
+                    var selectedRoute = ProjectRoute(bestRoute, networkInterface);
+                    results.Add(new BestRouteQuerySnapshot(
+                        destination.ToString(),
+                        familyName,
+                        "interface-index",
+                        networkInterface.InterfaceLuid,
+                        networkInterface.InterfaceIndex,
+                        "collected",
+                        sourceAddress.ToString(),
+                        selectedRoute,
+                        null,
+                        null));
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(ToError(scope, exception));
+                    results.Add(new BestRouteQuerySnapshot(
+                        destination.ToString(), familyName, "interface-index",
+                        networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
+                        "error", null, null, null, exception.Message));
+                }
+            }
+        }
+
+        var successCount = results.Count(item => item.Status == "collected");
+        var detail = $"{successCount} of {results.Count} interface-constrained route queries succeeded for {destinations.Count} destination(s).";
+        var statusSummary = successCount == results.Count
+            ? "collected"
+            : successCount > 0
+                ? "partial"
+                : results.All(item => item.Status == "empty")
+                    ? "empty"
+                    : results.All(item => item.Status == "unsupported")
+                        ? "unsupported"
+                        : "error";
+
+        coverage = new CapabilityStatus("best-route-query", statusSummary, detail);
+        return results;
+    }
+
+    private static IpRouteSnapshot ProjectRoute(
+        NativeMibIpForwardRow2 row,
+        IpInterfaceMetricSnapshot? interfaceMetric)
+    {
+        var family = row.DestinationPrefix.Prefix.Family;
+        var familyName = GetFamilyName(family);
+        var destination = ToIpAddress(row.DestinationPrefix.Prefix);
+        var nextHop = ToIpAddress(row.NextHop);
+
+        if (destination.AddressFamily != nextHop.AddressFamily)
+        {
+            throw new InvalidDataException("Destination prefix and next-hop address families differ.");
+        }
+
+        return new IpRouteSnapshot(
+            familyName,
+            $"{destination}/{row.DestinationPrefix.PrefixLength}",
+            nextHop.ToString(),
+            row.InterfaceLuid.Value,
+            row.InterfaceIndex,
+            row.SitePrefixLength,
+            row.ValidLifetime,
+            row.PreferredLifetime,
+            row.Metric,
+            row.Protocol,
+            row.Loopback != 0,
+            row.AutoconfigureAddress != 0,
+            row.Publish != 0,
+            row.Immortal != 0,
+            row.Age,
+            row.Origin,
+            interfaceMetric?.Metric,
+            ComputeCombinedMetric(row.Metric, interfaceMetric?.Metric));
     }
 
     internal static IPAddress ToIpAddress(NativeSockaddrInet address)
@@ -391,5 +576,6 @@ internal sealed class NativeNetworkDataCollector
 internal sealed record NativeNetworkDataSnapshot(
     IReadOnlyList<IpRouteSnapshot> Routes,
     IReadOnlyList<IpInterfaceMetricSnapshot> InterfaceMetrics,
+    IReadOnlyList<BestRouteQuerySnapshot> BestRouteQueries,
     IReadOnlyList<CapabilityStatus> Coverage,
     IReadOnlyList<CollectionError> Errors);
