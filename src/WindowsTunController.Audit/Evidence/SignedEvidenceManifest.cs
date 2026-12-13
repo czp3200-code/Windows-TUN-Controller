@@ -1,0 +1,195 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace WindowsTunController.Audit.Evidence;
+
+/// <summary>
+/// A signed statement binding exact artifact bytes to caller-supplied workflow provenance.
+/// The signer and its private key must be outside the supervised process trust boundary.
+/// </summary>
+public sealed record SignedEvidenceManifest(
+    int SchemaVersion,
+    string Repository,
+    string CommitSha,
+    string WorkflowPath,
+    string WorkflowRevision,
+    long RunId,
+    int RunAttempt,
+    string JobIdentity,
+    string RunnerIdentity,
+    string ArtifactName,
+    long ArtifactLength,
+    string ArtifactSha256,
+    DateTimeOffset CollectionStartedAtUtc,
+    DateTimeOffset CollectionEndedAtUtc,
+    string KeyId,
+    string SignatureBase64)
+{
+    public static SignedEvidenceManifest Create(
+        ReadOnlySpan<byte> artifact,
+        string repository,
+        string commitSha,
+        string workflowPath,
+        string workflowRevision,
+        long runId,
+        int runAttempt,
+        string jobIdentity,
+        string runnerIdentity,
+        string artifactName,
+        DateTimeOffset collectionStartedAtUtc,
+        DateTimeOffset collectionEndedAtUtc,
+        string keyId,
+        ECDsa signingKey)
+    {
+        ArgumentNullException.ThrowIfNull(signingKey);
+        ValidateMetadata(
+            repository, commitSha, workflowPath, workflowRevision, runId, runAttempt,
+            jobIdentity, runnerIdentity, artifactName, collectionStartedAtUtc,
+            collectionEndedAtUtc, keyId);
+
+        var unsigned = new SignedEvidenceManifest(
+            1,
+            repository,
+            commitSha,
+            workflowPath,
+            workflowRevision,
+            runId,
+            runAttempt,
+            jobIdentity,
+            runnerIdentity,
+            artifactName,
+            artifact.Length,
+            Convert.ToHexString(SHA256.HashData(artifact)),
+            collectionStartedAtUtc.ToUniversalTime(),
+            collectionEndedAtUtc.ToUniversalTime(),
+            keyId,
+            string.Empty);
+
+        var signature = signingKey.SignData(
+            unsigned.GetCanonicalPayload(),
+            HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+
+        return unsigned with { SignatureBase64 = Convert.ToBase64String(signature) };
+    }
+
+    /// <summary>
+    /// Verifies the exact artifact bytes and the signed metadata using a separately
+    /// trusted public key. A valid signature authenticates the signer, not the truth
+    /// or completeness of observations made by the artifact producer.
+    /// </summary>
+    public bool Verify(ReadOnlySpan<byte> artifact, ECDsa trustedPublicKey)
+    {
+        ArgumentNullException.ThrowIfNull(trustedPublicKey);
+
+        if (SchemaVersion != 1 ||
+            ArtifactLength < 0 ||
+            ArtifactLength != artifact.Length ||
+            !IsSha256Hex(ArtifactSha256) ||
+            !CryptographicOperations.FixedTimeEquals(
+                Convert.FromHexString(ArtifactSha256),
+                SHA256.HashData(artifact)) ||
+            string.IsNullOrWhiteSpace(KeyId) ||
+            string.IsNullOrWhiteSpace(SignatureBase64))
+        {
+            return false;
+        }
+
+        try
+        {
+            ValidateMetadata(
+                Repository, CommitSha, WorkflowPath, WorkflowRevision, RunId, RunAttempt,
+                JobIdentity, RunnerIdentity, ArtifactName, CollectionStartedAtUtc,
+                CollectionEndedAtUtc, KeyId);
+
+            var signature = Convert.FromBase64String(SignatureBase64);
+            return trustedPublicKey.VerifyData(
+                GetCanonicalPayload(),
+                signature,
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private byte[] GetCanonicalPayload()
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+
+        writer.Write(SchemaVersion);
+        WriteString(writer, Repository);
+        WriteString(writer, CommitSha);
+        WriteString(writer, WorkflowPath);
+        WriteString(writer, WorkflowRevision);
+        writer.Write(RunId);
+        writer.Write(RunAttempt);
+        WriteString(writer, JobIdentity);
+        WriteString(writer, RunnerIdentity);
+        WriteString(writer, ArtifactName);
+        writer.Write(ArtifactLength);
+        WriteString(writer, ArtifactSha256);
+        writer.Write(CollectionStartedAtUtc.ToUniversalTime().Ticks);
+        writer.Write(CollectionEndedAtUtc.ToUniversalTime().Ticks);
+        WriteString(writer, KeyId);
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    private static void WriteString(BinaryWriter writer, string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        writer.Write(bytes.Length);
+        writer.Write(bytes);
+    }
+
+    private static bool IsSha256Hex(string value) =>
+        value.Length == 64 && value.All(Uri.IsHexDigit);
+
+    private static void ValidateMetadata(
+        string repository,
+        string commitSha,
+        string workflowPath,
+        string workflowRevision,
+        long runId,
+        int runAttempt,
+        string jobIdentity,
+        string runnerIdentity,
+        string artifactName,
+        DateTimeOffset started,
+        DateTimeOffset ended,
+        string keyId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repository);
+        ArgumentException.ThrowIfNullOrWhiteSpace(commitSha);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowRevision);
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobIdentity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runnerIdentity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(artifactName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
+
+        if (runId <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(runId));
+        }
+
+        if (runAttempt <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(runAttempt));
+        }
+
+        if (ended < started)
+        {
+            throw new ArgumentException("Collection end must not precede collection start.");
+        }
+    }
+}
