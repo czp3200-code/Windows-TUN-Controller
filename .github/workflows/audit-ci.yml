@@ -69,4 +69,10 @@ jobs:
           if ($routeCoverage.status -eq 'collected' -and $snapshot.routes.Count -eq 0) {
             throw 'Route coverage says collected but the route list is empty.'
           }
+          'Coverage summary:'
+          $snapshot.coverage | Select-Object capability, status | Format-Table -AutoSize
+          'Route counts by family:'
+          $snapshot.routes | Group-Object addressFamily | Select-Object Name, Count | Format-Table -AutoSize
+          'Interface metric counts by family:'
+          $snapshot.interfaceMetrics | Group-Object addressFamily | Select-Object Name, Count | Format-Table -AutoSize
           Get-FileHash -Algorithm SHA256 $snapshotPath | Format-List
