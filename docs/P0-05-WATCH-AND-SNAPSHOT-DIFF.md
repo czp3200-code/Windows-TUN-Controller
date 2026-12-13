@@ -39,6 +39,7 @@ NetworkSnapshotDiffer 当前比较：
 - watch loop 在 callback 外执行 debounce、snapshot collection 和 diff。
 - Stop 取消期间仍允许 callback 入队；两项 native cancel 成功后才关闭新 lease admission，并等待已进入 callback 的 lease 全部退出。
 - Stop 等待 callback drain 完成后才释放事件对象；watch 随后排空最终队列并采集最终快照，避免关闭竞态丢失已接受的 callback。
+- callback 异常在 native 边界内捕获并计数；Stop/drain 和最终快照完成后，watch 输出 callback error count，若非零则以非零退出码报告结果不完整，不把异常回调的审计输出冒充成功。
 - 不因收到通知就假定系统状态一定变化；最终以实际前后快照为准。
 
 ## 4. 测试证据
