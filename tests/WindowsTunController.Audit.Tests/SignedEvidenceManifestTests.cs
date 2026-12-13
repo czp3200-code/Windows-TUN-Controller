@@ -265,6 +265,92 @@ public sealed class SignedEvidenceManifestTests
             }));
     }
 
+    [TestMethod]
+    public void Loads_registry_only_when_signed_by_independently_trusted_root()
+    {
+        using var root = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var evidenceKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var wrongRoot = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var envelope = CreateSignedRegistry(4, evidenceKey, root);
+
+        var registry = envelope.VerifyAndLoad(root, minimumAcceptedVersion: 3);
+        var manifest = CreateManifest(evidenceKey);
+        Assert.IsTrue(manifest.Verify(Artifact, registry));
+        Assert.ThrowsException<CryptographicException>(
+            () => envelope.VerifyAndLoad(wrongRoot, minimumAcceptedVersion: 3));
+    }
+
+    [TestMethod]
+    public void Rejects_registry_rollback_to_or_below_persisted_version_floor()
+    {
+        using var root = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var evidenceKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var envelope = CreateSignedRegistry(7, evidenceKey, root);
+
+        Assert.ThrowsException<CryptographicException>(
+            () => envelope.VerifyAndLoad(root, minimumAcceptedVersion: 7));
+        Assert.ThrowsException<CryptographicException>(
+            () => envelope.VerifyAndLoad(root, minimumAcceptedVersion: 8));
+    }
+
+    [TestMethod]
+    public void Rejects_registry_metadata_tampering()
+    {
+        using var root = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var evidenceKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var envelope = CreateSignedRegistry(5, evidenceKey, root) with { Version = 6 };
+
+        Assert.ThrowsException<CryptographicException>(
+            () => envelope.VerifyAndLoad(root, minimumAcceptedVersion: 4));
+    }
+
+    [TestMethod]
+    public void Rejects_revoked_key_remaining_in_active_registry()
+    {
+        using var root = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var evidenceKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var publicKey = CreatePublicKey("test-key", evidenceKey);
+        var envelope = SignedTrustedEvidenceKeyRegistry.Create(
+            5,
+            new[] { publicKey },
+            new[] { "test-key" },
+            root);
+
+        Assert.ThrowsException<CryptographicException>(
+            () => envelope.VerifyAndLoad(root, minimumAcceptedVersion: 4));
+    }
+
+    [TestMethod]
+    public void Rejects_registry_signed_by_non_p256_root()
+    {
+        using var root = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        using var evidenceKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        Assert.ThrowsException<ArgumentException>(
+            () => CreateSignedRegistry(2, evidenceKey, root));
+    }
+
+    private static SignedTrustedEvidenceKeyRegistry CreateSignedRegistry(
+        long version,
+        ECDsa evidenceKey,
+        ECDsa root)
+    {
+        return SignedTrustedEvidenceKeyRegistry.Create(
+            version,
+            new[] { CreatePublicKey("test-key", evidenceKey) },
+            Array.Empty<string>(),
+            root);
+    }
+
+    private static TrustedEvidencePublicKey CreatePublicKey(string keyId, ECDsa key)
+    {
+        var spki = key.ExportSubjectPublicKeyInfo();
+        return new TrustedEvidencePublicKey(
+            keyId,
+            Convert.ToBase64String(spki),
+            Convert.ToHexString(SHA256.HashData(spki)));
+    }
+
     private static TrustedEvidenceKeyRegistry CreateRegistry(string keyId, ECDsa key)
     {
         var spki = key.ExportSubjectPublicKeyInfo();
