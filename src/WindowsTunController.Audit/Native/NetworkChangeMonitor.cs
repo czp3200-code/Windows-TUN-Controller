@@ -298,7 +298,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
     private static void OnInterfaceChange(IntPtr callerContext, IntPtr rowPointer, int notificationType)
     {
         var context = ResolveContext(callerContext);
-        if (context is null || !context.TryEnterCallback())
+        if (context is null)
         {
             return;
         }
