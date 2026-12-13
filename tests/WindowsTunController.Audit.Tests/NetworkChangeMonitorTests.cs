@@ -44,12 +44,62 @@ public sealed class NetworkChangeMonitorTests
         Assert.AreEqual(2, initialEvents.Count(item => item.Source == "route"));
         Assert.AreEqual(2, initialEvents.Count(item => item.Source == "interface"));
         Assert.IsTrue(initialEvents.All(item => item.NotificationType == 3));
+        Assert.IsTrue(initialEvents.All(item =>
+            item.AddressFamily is null &&
+            item.InterfaceLuid is null &&
+            item.InterfaceIndex is null &&
+            item.DestinationPrefix is null &&
+            item.NextHop is null),
+            "Initial notifications have null native rows and must not fabricate route/interface facts.");
         Assert.AreEqual(0, monitor.CallbackErrorCount);
 
         var stop = monitor.Stop();
         Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
         Assert.AreEqual((uint)0, stop.RouteCancelStatus);
         Assert.AreEqual((uint)0, stop.InterfaceCancelStatus);
+    }
+
+    [TestMethod]
+    public void Initial_notification_barrier_requires_both_registration_callback_counts()
+    {
+        var contextType = typeof(NetworkChangeMonitor).GetNestedType(
+            "CallbackContext",
+            BindingFlags.NonPublic);
+        Assert.IsNotNull(contextType);
+        var context = Activator.CreateInstance(contextType, nonPublic: true)
+            ?? throw new AssertFailedException("Could not create callback context.");
+
+        try
+        {
+            var configure = contextType.GetMethod(
+                "ConfigureInitialNotifications",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            var mark = contextType.GetMethod(
+                "MarkInitialNotificationReceived",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            var wait = contextType.GetMethod(
+                "WaitForInitialNotifications",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(configure);
+            Assert.IsNotNull(mark);
+            Assert.IsNotNull(wait);
+
+            configure.Invoke(context, [true]);
+            mark.Invoke(context, ["route"]);
+            mark.Invoke(context, ["route"]);
+            mark.Invoke(context, ["route"]); // Duplicate route callback cannot satisfy interface registration.
+            Assert.IsFalse((bool)wait.Invoke(context, [TimeSpan.Zero])!);
+
+            mark.Invoke(context, ["interface"]);
+            Assert.IsFalse((bool)wait.Invoke(context, [TimeSpan.Zero])!);
+
+            mark.Invoke(context, ["interface"]);
+            Assert.IsTrue((bool)wait.Invoke(context, [TimeSpan.Zero])!);
+        }
+        finally
+        {
+            ((IDisposable)context).Dispose();
+        }
     }
 
     [TestMethod]

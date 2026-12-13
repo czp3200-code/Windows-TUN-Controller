@@ -294,7 +294,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
             context.Enqueue(changeEvent);
             if (notificationType == MibInitialNotification)
             {
-                context.MarkInitialNotificationReceived();
+                context.MarkInitialNotificationReceived("route");
             }
         }
         catch
@@ -350,7 +350,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
             context.Enqueue(changeEvent);
             if (notificationType == MibInitialNotification)
             {
-                context.MarkInitialNotificationReceived();
+                context.MarkInitialNotificationReceived("interface");
             }
         }
         catch
@@ -402,7 +402,8 @@ internal sealed class NetworkChangeMonitor : IDisposable
         private readonly ManualResetEventSlim _initialNotificationsReceived = new(false);
         private readonly AutoResetEvent _changeAvailable = new(false);
         private readonly object _callbackGate = new();
-        private int _initialNotificationsRemaining;
+        private int _routeInitialNotificationsRemaining;
+        private int _interfaceInitialNotificationsRemaining;
         private int _initialNotificationsRequested;
         private int _activeCallbacks;
         private bool _acceptingCallbacks = true;
@@ -414,8 +415,11 @@ internal sealed class NetworkChangeMonitor : IDisposable
         internal void ConfigureInitialNotifications(bool requested)
         {
             Volatile.Write(ref _initialNotificationsRequested, requested ? 1 : 0);
-            // AF_UNSPEC produces one initial callback for each of IPv4 and IPv6 per registration.
-            Volatile.Write(ref _initialNotificationsRemaining, requested ? 4 : 0);
+            // AF_UNSPEC produces two initial callbacks per registration (IPv4 and IPv6).
+            // MibInitialNotification rows are NULL, so family identity is unavailable here;
+            // keep independent counts for route and interface registrations.
+            Volatile.Write(ref _routeInitialNotificationsRemaining, requested ? 2 : 0);
+            Volatile.Write(ref _interfaceInitialNotificationsRemaining, requested ? 2 : 0);
         }
 
         internal bool WaitForInitialNotifications(TimeSpan timeout) =>
@@ -430,14 +434,28 @@ internal sealed class NetworkChangeMonitor : IDisposable
             _changeAvailable.Set();
         }
 
-        internal void MarkInitialNotificationReceived()
+        internal void MarkInitialNotificationReceived(string source)
         {
             if (Volatile.Read(ref _initialNotificationsRequested) == 0)
             {
                 return;
             }
 
-            if (Interlocked.Decrement(ref _initialNotificationsRemaining) <= 0)
+            if (source == "route")
+            {
+                Interlocked.Decrement(ref _routeInitialNotificationsRemaining);
+            }
+            else if (source == "interface")
+            {
+                Interlocked.Decrement(ref _interfaceInitialNotificationsRemaining);
+            }
+            else
+            {
+                return;
+            }
+
+            if (Volatile.Read(ref _routeInitialNotificationsRemaining) <= 0 &&
+                Volatile.Read(ref _interfaceInitialNotificationsRemaining) <= 0)
             {
                 _initialNotificationsReceived.Set();
             }
