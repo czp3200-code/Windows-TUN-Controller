@@ -181,6 +181,17 @@ public sealed class SignedEvidenceManifestTests
             manifest, registry, "owner/repo", 12345, 451889513,
             ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
 
+        var archiveWithDifferentEvidence = CreateArtifactArchive(Encoding.UTF8.GetBytes("different evidence"));
+        var metadataForDifferentArchive = artifactJson.Replace(
+            Convert.ToHexString(SHA256.HashData(archive)).ToLowerInvariant(),
+            Convert.ToHexString(SHA256.HashData(archiveWithDifferentEvidence)).ToLowerInvariant(),
+            StringComparison.Ordinal);
+        Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
+            Artifact, archiveWithDifferentEvidence, "evidence.json",
+            runJson, jobJson, metadataForDifferentArchive, manifest, registry,
+            "owner/repo", 12345, 451889513, ".github/workflows/audit-ci.yml",
+            new string('b', 40), "pull_request"));
+
         Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
             Artifact, Encoding.UTF8.GetBytes("tampered archive"), "evidence.json",
             runJson, jobJson, artifactJson, manifest, registry,
