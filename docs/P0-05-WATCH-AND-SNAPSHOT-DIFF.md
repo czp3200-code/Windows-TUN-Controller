@@ -58,6 +58,10 @@ NetworkSnapshotDiffer 当前比较：
 
 - Run #116（提交 35f2e2d）：新增非事实状态转换回归测试，覆盖 coverage 从 collected 转为 stale、missing、error、unsupported、not-implemented、empty、partial，以及 best-route-query 从 collected 转为 unsupported；明确断言这些状态变化只形成 coverage/query 差异，不凭空生成 route added。Windows Build 0 warnings/0 errors；Windows Test 25 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/5 skipped/0 failed（Windows 原生通知测试在 Linux 跳过）。Windows 只读 smoke：26 条 route/interface metric 关联，2 次 GetBestRoute2 成功，default-route interface index 14 查询 8.8.8.8 成功；10 秒 watch 只有 1 条 baseline，未观察到真实变化事件。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076205065。
 
+- Run #116（提交 35f2e2d）：增加非事实 coverage 状态（stale/missing/error/unsupported/not-implemented/empty/partial）与 best-route-query collected→unsupported 的回归测试，验证不会凭空生成 route added。Windows 25 passed/1 skipped；Linux 21 passed/5 skipped；Build 均为 0 warnings/0 errors。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076205065。
+- 后续差异载荷审计发现：同一 identity 存在多条记录时，旧实现把多个 JSON 文档以换行拼接到单个 BeforeJson/AfterJson 字段，形成不可由单个 JSON parser 解析的内容。提交 fc1493c 将重复 identity 的 payload 表示为 JSON array（单条仍保持原对象形式），提交 8095baf 增加 JsonDocument 回归断言，检查前后载荷均可解析且保留两条记录。
+- Run #120（提交 8095baf）：Windows Build 0 warnings/0 errors，Test 25 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/5 skipped/0 failed（Windows 原生通知测试在 Linux 跳过）。Windows smoke 实际检查 26 条 route/interface metric 关联、2 次 GetBestRoute2 成功、IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 只输出 baseline（1 条 JSONL），没有真实变化事件。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076512200。
+
 当前 CI 证明有界 watch 启停、baseline JSONL、无变化窗口零误报和差异器回归；没有证明真实 route/interface 变化事件已被正确触发和处理。未人为修改系统网络状态来制造事件。
 
 ## 5. 未完成
