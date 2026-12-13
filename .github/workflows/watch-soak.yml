@@ -32,35 +32,7 @@ jobs:
           $watchOutput = @(& dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release --no-build -- --watch --watch-for-seconds 120 --output $watchPath 2>&1)
           $watchOutput | ForEach-Object { Write-Output $_ }
           if ($LASTEXITCODE -ne 0) { throw 'The bounded watch soak process failed.' }
-          if (-not ($watchOutput | Where-Object { $_ -match '^Network callback errors: 0
-          if ($watchLines.Count -lt 1) { throw 'The watch soak did not write a baseline record.' }
-
-          $records = @($watchLines | ForEach-Object { $_ | ConvertFrom-Json })
-          if ($records[0].type -ne 'baseline') { throw 'The first watch soak record is not a baseline.' }
-
-          foreach ($record in $records) {
-            if ($record.type -notin @('baseline', 'diff')) {
-              throw "Unknown watch soak record type: $($record.type)"
-            }
-            if ($record.type -eq 'diff') {
-              if ($null -eq $record.diff.signals -or $null -eq $record.diff.differences) {
-                throw 'A watch diff record is missing signals or differences.'
-              }
-            }
-          }
-
-          $diffRecords = @($records | Where-Object { $_.type -eq 'diff' }).Count
-          $signalCount = 0
-          foreach ($record in $records | Where-Object { $_.type -eq 'diff' }) {
-            $signalCount += @($record.diff.signals).Count
-          }
-
-          "Watch soak duration: 120 seconds"
-          "Watch JSONL records: $($records.Count)"
-          "Diff records: $diffRecords"
-          "Notification signals: $signalCount"
-          'No system network configuration was modified.'
- })) {
+          if (-not ($watchOutput -contains 'Network callback errors: 0')) {
             throw 'The watch soak did not report zero notification callback errors.'
           }
 
