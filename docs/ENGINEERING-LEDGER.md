@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：czp3200-code/Windows-TUN-Controller
 分支：main
-本次账本更新前 HEAD：b177dae57808839cf90be4794b9bc4355ad52263（账本提交后以 main 最新 HEAD 为准）
+本次账本更新前 HEAD：f13200615ebb4681f8a9421de8e0ee162a19bdb9（账本提交后以 main 最新 HEAD 为准）
 
 ## 1. 产品边界（不可越过）
 
@@ -115,20 +115,32 @@ Run 链接：
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49067944732
 - 详细设计和证据：docs/P0-04-NETWORK-CHANGE-NOTIFICATIONS.md
 
-## 7. 当前未完成项
+
+## 7. P0-05 只读 watch 与快照差异
+
+- 新增 NetworkSnapshotDiffer：比较 adapters、routes、interface metrics、best-route queries、coverage、collection errors 和 schemaVersion；adapter 地址/DNS/gateway 列表排序，差异稳定排序。
+- 新增 watch CLI：--watch；--watch-for-seconds 可执行有界监听；--output 追加 JSONL。注册通知后先采集 baseline，回调只入队；watch loop 合并 250ms 内突发事件，在 callback 外重新采集和 diff。
+- 停止时先取消两项通知，再排空最终事件并采集最终快照，避免停止竞态下遗漏最后状态差异。
+- Run 49068535645：Windows Build/Test/Smoke 成功，Windows Test 18 passed/1 skipped；Linux Test 17 passed/2 skipped。覆盖 NetworkSnapshotDiffer 单测和 callback 队列唤醒。
+- Run 49068753888：Windows Build/Test/Smoke 成功，Windows Test 18 passed/1 skipped；Linux Test 17 passed/2 skipped；2 秒有界 watch 成功启动、停止，JSONL 解析有效，共 2 条记录（baseline + diff）；snapshot SHA-256 F280129641D86BAE2BC9C5145362E1CCA8CAE50246D3154D7EE9629031BED2EA。
+- Watch 的第二条 diff 记录尚未有详细信号/差异摘要，不能宣称它证明了真实网络变化事件。后续 CI 将记录 signal count 和 state difference count，以区分自然系统事件与其他状态变化。
+- CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
+- 详细设计：docs/P0-05-WATCH-AND-SNAPSHOT-DIFF.md
+
+## 8. 当前未完成项
 
 - GetBestRoute2 已有首轮按接口约束实现；查询结果不是全系统唯一选路。部分非 loopback 接口查询仍返回 ERROR_INVALID_PARAMETER (87)，根因未明。
-- NetworkChangeMonitor 已完成首轮注册/取消和初始回调验证，但尚未接入持续 watch 模式、事件去重/合并、快照重采集和前后差异流水线；真实 route/interface change event 尚未在自然网络变化中验证。
+- NetworkChangeMonitor 已接入 watch 模式和快照差异；有界 watch 启停已通过 CI。第二条 diff 记录的信号/差异原因仍待分析；真实 route/interface change event 尚未在自然网络变化或第三方 VPN/TUN 启停中验证。
 - WFP 只读枚举。
-- 快照前后差异、稳定身份关联和长期审计。
+- 长期 watch 稳定性、突发/重复通知压力测试和真实网络事件证据；当前 diff 只报告事实差异，不做冲突语义判断。
 - Windows 10/11 桌面实机测试；GitHub runner 是 Windows Server 2025，不能冒充桌面验收。
 - 更广的真实测试矩阵：无 VPN、单/双 VPN、强制退出、服务崩溃、虚拟网卡消失、网络切换、DHCP、休眠恢复、IPv4/IPv6、DNS 变化、第三方升级/卸载。
 - P0 全部验收前不进入 P1 冲突检测，更不进入主动保护写操作。
 
-## 8. 下一项唯一接续任务
+## 9. 下一项唯一接续任务
 
-P0-05：把已验证的 NetworkChangeMonitor 接入只读 watch 工作流：提供可取消的持续监听模式；将 route/interface 回调事件合并为轻量变更信号；在回调之外重新采集快照并生成前后差异；处理重复通知、突发事件、停止/取消和重启竞态。不要在回调内执行重采集或系统写操作；不修改系统网络状态。
+P0-06：追查 Run 49068753888 的第二条 watch diff 记录，先在 CI 输出 signal count、source、notification type 和 state-difference kind/count；判断是否为真实 route/interface notification、runner 自然网络变化或仅状态采集差异。随后增加长时间/重复通知/关闭竞态测试，并在不主动修改系统网络状态的前提下收集自然变化证据。不得把初始通知当成实际变化，也不得宣称 Windows 10/11 桌面验收完成。
 
-## 9. 协作规则
+## 10. 协作规则
 
 证据优先；计划不算交付；不虚报测试、CI 或 Windows 实机验收；不修改无关模块；发现问题如实登记；先观察后干预；不确认所有权与授权不得写系统状态。每轮争取完成 1～2 项真实工程任务，未完成事项必须保留并由下一轮接续。
