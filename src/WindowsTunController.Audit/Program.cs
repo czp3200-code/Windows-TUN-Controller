@@ -15,11 +15,12 @@ var jsonOptions = new JsonSerializerOptions
 
 if (args.Length > 0 && (args[0] is "--help" or "-h"))
 {
-    Console.WriteLine("WindowsTunController.Audit [--output <path>] [--watch] [--interface-index <index>] [--best-route <destination-ip>]...");
+    Console.WriteLine("WindowsTunController.Audit [--output <path>] [--watch] [--watch-for-seconds <seconds>] [--interface-index <index>] [--best-route <destination-ip>]...");
     Console.WriteLine("Collects a read-only snapshot of Windows adapters, addresses, gateways, DNS, IPv4/IPv6 routes and interface metrics.");
     Console.WriteLine("Each --best-route query is evaluated separately for matching interfaces; --interface-index can limit the query to one interface.");
     Console.WriteLine("GetBestRoute2 results are interface-constrained, not a global route winner.");
     Console.WriteLine("--watch starts read-only route/interface notifications and writes a baseline followed by JSONL snapshot diffs until Ctrl+C.");
+    Console.WriteLine("--watch-for-seconds <seconds> optionally stops watch mode after a bounded interval.");
     Console.WriteLine("With --watch, --output appends JSONL records. Without --watch, --output writes one snapshot.");
     Console.WriteLine("The application does not modify network configuration.");
     return;
@@ -29,6 +30,7 @@ string? outputPath = null;
 uint? bestRouteInterfaceIndex = null;
 var bestRouteDestinations = new List<IPAddress>();
 var watch = false;
+int? watchForSeconds = null;
 
 for (var index = 0; index < args.Length; index++)
 {
@@ -54,6 +56,21 @@ for (var index = 0; index < args.Length; index++)
             }
 
             watch = true;
+            break;
+
+        case "--watch-for-seconds":
+            if (watchForSeconds is not null ||
+                index + 1 >= args.Length ||
+                !int.TryParse(args[++index], out var seconds) ||
+                seconds <= 0 ||
+                seconds > 86_400)
+            {
+                Console.Error.WriteLine("Invalid --watch-for-seconds argument. Supply a value from 1 to 86400.");
+                Environment.ExitCode = 2;
+                return;
+            }
+
+            watchForSeconds = seconds;
             break;
 
         case "--interface-index":
@@ -97,12 +114,20 @@ try
         return;
     }
 
+    if (watchForSeconds is not null && !watch)
+    {
+        Console.Error.WriteLine("--watch-for-seconds requires --watch.");
+        Environment.ExitCode = 2;
+        return;
+    }
+
     if (watch)
     {
         RunWatch(
             outputPath,
             bestRouteDestinations.Count == 0 ? null : bestRouteDestinations,
             bestRouteInterfaceIndex,
+            watchForSeconds is null ? null : TimeSpan.FromSeconds(watchForSeconds.Value),
             jsonOptions);
         return;
     }
@@ -146,10 +171,16 @@ static void RunWatch(
     string? outputPath,
     IReadOnlyList<IPAddress>? bestRouteDestinations,
     uint? bestRouteInterfaceIndex,
+    TimeSpan? watchDuration,
     JsonSerializerOptions jsonOptions)
 {
     using var monitor = new NetworkChangeMonitor();
     using var cancellation = new CancellationTokenSource();
+    if (watchDuration is not null)
+    {
+        cancellation.CancelAfter(watchDuration.Value);
+    }
+
     StreamWriter? fileWriter = null;
 
     ConsoleCancelEventHandler cancelHandler = (_, eventArgs) =>
@@ -235,10 +266,10 @@ static void RunWatch(
         }
 
         var finalSignals = DrainSignals(monitor);
-        if (finalSignals.Count > 0)
+        var finalSnapshot = collector.Collect(bestRouteDestinations, bestRouteInterfaceIndex);
+        var finalDiff = NetworkSnapshotDiffer.Compare(previous, finalSnapshot, finalSignals);
+        if (finalSignals.Count > 0 || finalDiff.HasChanges)
         {
-            var finalSnapshot = collector.Collect(bestRouteDestinations, bestRouteInterfaceIndex);
-            var finalDiff = NetworkSnapshotDiffer.Compare(previous, finalSnapshot, finalSignals);
             WriteRecord(writer, new { type = "diff", diff = finalDiff }, jsonOptions);
         }
 
