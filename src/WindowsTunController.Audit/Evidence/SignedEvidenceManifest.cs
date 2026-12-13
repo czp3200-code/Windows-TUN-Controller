@@ -195,6 +195,11 @@ public sealed record SignedEvidenceManifest(
             return false;
         }
 
+        if (trustedKeys is ITrustedEvidenceKeyStatusResolver keyStatus && keyStatus.IsRevoked(KeyId))
+        {
+            return false;
+        }
+
         using var trustedPublicKey = trustedKeys.ResolvePublicKey(KeyId);
         return trustedPublicKey is not null && Verify(artifact, trustedPublicKey);
     }
