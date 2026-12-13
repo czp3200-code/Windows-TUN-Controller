@@ -23,7 +23,6 @@ public sealed class NetworkSnapshotDifferTests
         Assert.AreEqual(1, diff.Differences.Count(item => item.Kind == "interface-metric" && item.ChangeType == "changed"));
     }
 
-
     [TestMethod]
     public void Route_age_and_remaining_lifetimes_do_not_create_state_differences()
     {
@@ -84,14 +83,64 @@ public sealed class NetworkSnapshotDifferTests
         Assert.AreEqual("removed", removed.Differences.Single().ChangeType);
     }
 
+    [TestMethod]
+    public void Duplicate_route_identity_is_compared_as_an_order_independent_multiset()
+    {
+        var first = CreateRoute(routeMetric: 5, interfaceMetric: 10);
+        var second = CreateRoute(routeMetric: 7, interfaceMetric: 10);
+
+        var original = NetworkSnapshotDiffer.Compare(
+            CreateSnapshot(routes: [first, second]),
+            CreateSnapshot(routes: [second, first]));
+        var changed = NetworkSnapshotDiffer.Compare(
+            CreateSnapshot(routes: [first, second]),
+            CreateSnapshot(routes: [first, CreateRoute(routeMetric: 8, interfaceMetric: 10)]));
+
+        Assert.IsFalse(original.HasChanges);
+        Assert.AreEqual(0, original.Differences.Count);
+        Assert.AreEqual(1, changed.Differences.Count(item => item.Kind == "route" && item.ChangeType == "changed"));
+    }
+
+    [TestMethod]
+    public void Reports_best_route_coverage_error_and_schema_changes()
+    {
+        var previous = CreateSnapshot(
+            coverage: [new CapabilityStatus("best-route-query", "collected", "ok")],
+            bestRouteQueries:
+            [
+                new BestRouteQuerySnapshot("203.0.113.8", "ipv4", "interface-luid+index", 1, 1,
+                    "collected", "192.0.2.10", CreateRoute(5, 10), null, null)
+            ],
+            errors: [new CollectionError("routes", "NativeCall", "old message")]);
+        var current = CreateSnapshot(
+            schemaVersion: 2,
+            coverage: [new CapabilityStatus("best-route-query", "partial", "degraded")],
+            bestRouteQueries:
+            [
+                new BestRouteQuerySnapshot("203.0.113.8", "ipv4", "interface-luid+index", 1, 1,
+                    "error", null, null, 123, "query failed")
+            ],
+            errors: [new CollectionError("routes", "NativeCall", "new message")]);
+
+        var diff = NetworkSnapshotDiffer.Compare(previous, current);
+
+        Assert.AreEqual(1, diff.Differences.Count(item => item.Kind == "best-route-query" && item.ChangeType == "changed"));
+        Assert.AreEqual(1, diff.Differences.Count(item => item.Kind == "coverage" && item.ChangeType == "changed"));
+        Assert.AreEqual(1, diff.Differences.Count(item => item.Kind == "error" && item.ChangeType == "changed"));
+        Assert.AreEqual(1, diff.Differences.Count(item => item.Kind == "snapshot" && item.Key == "schemaVersion"));
+    }
+
     private static NetworkSnapshot CreateSnapshot(
         IReadOnlyList<NetworkAdapterSnapshot>? adapters = null,
         IReadOnlyList<IpRouteSnapshot>? routes = null,
         IReadOnlyList<IpInterfaceMetricSnapshot>? metrics = null,
         IReadOnlyList<CapabilityStatus>? coverage = null,
-        DateTimeOffset? capturedAt = null) =>
+        DateTimeOffset? capturedAt = null,
+        IReadOnlyList<BestRouteQuerySnapshot>? bestRouteQueries = null,
+        IReadOnlyList<CollectionError>? errors = null,
+        int schemaVersion = 1) =>
         new(
-            1,
+            schemaVersion,
             capturedAt ?? DateTimeOffset.UtcNow,
             "0.1.0",
             "Windows",
@@ -99,8 +148,8 @@ public sealed class NetworkSnapshotDifferTests
             adapters ?? [],
             routes ?? [],
             metrics ?? [],
-            [],
-            []);
+            bestRouteQueries ?? [],
+            errors ?? []);
 
     private static NetworkAdapterSnapshot CreateAdapter(
         IReadOnlyList<string> addresses,
