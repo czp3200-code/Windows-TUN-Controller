@@ -142,9 +142,19 @@ internal static class NetworkSnapshotDiffer
             .GroupBy(keySelector, StringComparer.Ordinal)
             .ToDictionary(
                 group => group.Key,
-                group => string.Join(
-                    Environment.NewLine,
-                    group.Select(serializer).OrderBy(value => value, StringComparer.Ordinal)),
+                group =>
+                {
+                    var serializedItems = group
+                        .Select(serializer)
+                        .OrderBy(value => value, StringComparer.Ordinal)
+                        .ToArray();
+
+                    // A duplicate identity is a multiset. Keep its payload parseable as JSON
+                    // rather than joining multiple JSON documents with a newline.
+                    return serializedItems.Length == 1
+                        ? serializedItems[0]
+                        : $"[{string.Join(",", serializedItems)}]";
+                },
                 StringComparer.Ordinal);
     }
 
