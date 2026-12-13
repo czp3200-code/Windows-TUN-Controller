@@ -59,6 +59,24 @@ public sealed class TrustedEvidenceRegistryVersionStoreTests
     }
 
     [TestMethod]
+    public void Atomic_version_advance_accepts_only_one_concurrent_writer()
+    {
+        var store = new TestVersionStore(7);
+        var accepted = 0;
+
+        Parallel.For(0, 32, _ =>
+        {
+            if (store.TryAdvance(7, 8))
+            {
+                Interlocked.Increment(ref accepted);
+            }
+        });
+
+        Assert.AreEqual(1, accepted);
+        Assert.AreEqual(8L, store.ReadCurrentVersion());
+    }
+
+    [TestMethod]
     public void VerifyAndLoad_propagates_version_store_read_failure()
     {
         using var root = ECDsa.Create(ECCurve.NamedCurves.nistP256);
