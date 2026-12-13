@@ -309,7 +309,7 @@ internal sealed class NativeNetworkDataCollector
                 {
                     errors.Add(ToError(scope, exception));
                     results.Add(new BestRouteQuerySnapshot(
-                        destination.ToString(), familyName, "interface-luid",
+                        destination.ToString(), familyName, "interface-luid+index",
                         networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
                         "error", null, null, null, exception.Message));
                     continue;
@@ -323,7 +323,7 @@ internal sealed class NativeNetworkDataCollector
                     var interfaceLuid = new NativeNetLuid { Value = networkInterface.InterfaceLuid };
                     status = IpHelperNativeMethods.GetBestRoute2(
                         ref interfaceLuid,
-                        0,
+                        networkInterface.InterfaceIndex,
                         IntPtr.Zero,
                         ref nativeDestination,
                         0,
@@ -334,7 +334,7 @@ internal sealed class NativeNetworkDataCollector
                 {
                     errors.Add(ToError(scope, exception));
                     results.Add(new BestRouteQuerySnapshot(
-                        destination.ToString(), familyName, "interface-luid",
+                        destination.ToString(), familyName, "interface-luid+index",
                         networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
                         "unsupported", null, null, null, exception.Message));
                     continue;
@@ -343,7 +343,7 @@ internal sealed class NativeNetworkDataCollector
                 {
                     errors.Add(ToError(scope, exception));
                     results.Add(new BestRouteQuerySnapshot(
-                        destination.ToString(), familyName, "interface-luid",
+                        destination.ToString(), familyName, "interface-luid+index",
                         networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
                         "unsupported", null, null, null, exception.Message));
                     continue;
@@ -352,7 +352,7 @@ internal sealed class NativeNetworkDataCollector
                 {
                     errors.Add(ToError(scope, exception));
                     results.Add(new BestRouteQuerySnapshot(
-                        destination.ToString(), familyName, "interface-luid",
+                        destination.ToString(), familyName, "interface-luid+index",
                         networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
                         "error", null, null, null, exception.Message));
                     continue;
@@ -366,7 +366,7 @@ internal sealed class NativeNetworkDataCollector
                     var resultStatus = status == 50 ? "unsupported" : "error";
                     errors.Add(ToError(scope, exception));
                     results.Add(new BestRouteQuerySnapshot(
-                        destination.ToString(), familyName, "interface-luid",
+                        destination.ToString(), familyName, "interface-luid+index",
                         networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
                         resultStatus, null, null, status, exception.Message));
                     continue;
@@ -390,7 +390,7 @@ internal sealed class NativeNetworkDataCollector
                     results.Add(new BestRouteQuerySnapshot(
                         destination.ToString(),
                         familyName,
-                        "interface-luid",
+                        "interface-luid+index",
                         networkInterface.InterfaceLuid,
                         networkInterface.InterfaceIndex,
                         "collected",
@@ -403,7 +403,7 @@ internal sealed class NativeNetworkDataCollector
                 {
                     errors.Add(ToError(scope, exception));
                     results.Add(new BestRouteQuerySnapshot(
-                        destination.ToString(), familyName, "interface-luid",
+                        destination.ToString(), familyName, "interface-luid+index",
                         networkInterface.InterfaceLuid, networkInterface.InterfaceIndex,
                         "error", null, null, null, exception.Message));
                 }
