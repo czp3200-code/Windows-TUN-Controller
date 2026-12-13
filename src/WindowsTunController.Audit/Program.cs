@@ -1,15 +1,26 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using WindowsTunController.Audit;
+using WindowsTunController.Audit.Models;
+using WindowsTunController.Audit.Native;
+
+var jsonOptions = new JsonSerializerOptions
+{
+    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    Converters = { new JsonStringEnumConverter() }
+};
 
 if (args.Length > 0 && (args[0] is "--help" or "-h"))
 {
-    Console.WriteLine("WindowsTunController.Audit [--output <path>] [--interface-index <index>] [--best-route <destination-ip>]...");
+    Console.WriteLine("WindowsTunController.Audit [--output <path>] [--watch] [--interface-index <index>] [--best-route <destination-ip>]...");
     Console.WriteLine("Collects a read-only snapshot of Windows adapters, addresses, gateways, DNS, IPv4/IPv6 routes and interface metrics.");
     Console.WriteLine("Each --best-route query is evaluated separately for matching interfaces; --interface-index can limit the query to one interface.");
-    Console.WriteLine("GetBestRoute2 requires an interface index or LUID; these results are interface-constrained, not a global route winner.");
+    Console.WriteLine("GetBestRoute2 results are interface-constrained, not a global route winner.");
+    Console.WriteLine("--watch starts read-only route/interface notifications and writes a baseline followed by JSONL snapshot diffs until Ctrl+C.");
+    Console.WriteLine("With --watch, --output appends JSONL records. Without --watch, --output writes one snapshot.");
     Console.WriteLine("The application does not modify network configuration.");
     return;
 }
@@ -17,6 +28,8 @@ if (args.Length > 0 && (args[0] is "--help" or "-h"))
 string? outputPath = null;
 uint? bestRouteInterfaceIndex = null;
 var bestRouteDestinations = new List<IPAddress>();
+var watch = false;
+
 for (var index = 0; index < args.Length; index++)
 {
     switch (args[index])
@@ -30,6 +43,17 @@ for (var index = 0; index < args.Length; index++)
             }
 
             outputPath = Path.GetFullPath(args[++index]);
+            break;
+
+        case "--watch":
+            if (watch)
+            {
+                Console.Error.WriteLine("--watch may only be specified once.");
+                Environment.ExitCode = 2;
+                return;
+            }
+
+            watch = true;
             break;
 
         case "--interface-index":
@@ -73,14 +97,22 @@ try
         return;
     }
 
+    if (watch)
+    {
+        RunWatch(
+            outputPath,
+            bestRouteDestinations.Count == 0 ? null : bestRouteDestinations,
+            bestRouteInterfaceIndex,
+            jsonOptions);
+        return;
+    }
+
     var snapshot = new NetworkSnapshotCollector().Collect(
         bestRouteDestinations.Count == 0 ? null : bestRouteDestinations,
         bestRouteInterfaceIndex);
-    var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions
+    var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(jsonOptions)
     {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter() }
+        WriteIndented = true
     });
 
     if (outputPath is null)
@@ -108,4 +140,116 @@ catch (Exception exception)
 {
     Console.Error.WriteLine($"Audit failed: {exception.GetType().Name}: {exception.Message}");
     Environment.ExitCode = 1;
+}
+
+static void RunWatch(
+    string? outputPath,
+    IReadOnlyList<IPAddress>? bestRouteDestinations,
+    uint? bestRouteInterfaceIndex,
+    JsonSerializerOptions jsonOptions)
+{
+    using var monitor = new NetworkChangeMonitor();
+    using var cancellation = new CancellationTokenSource();
+    StreamWriter? fileWriter = null;
+
+    ConsoleCancelEventHandler cancelHandler = (_, eventArgs) =>
+    {
+        eventArgs.Cancel = true;
+        cancellation.Cancel();
+    };
+
+    Console.CancelKeyPress += cancelHandler;
+    try
+    {
+        monitor.Start(requestInitialNotifications: false);
+
+        TextWriter writer = Console.Out;
+        if (outputPath is not null)
+        {
+            var directory = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            fileWriter = new StreamWriter(
+                new FileStream(outputPath, FileMode.Append, FileAccess.Write, FileShare.Read),
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+            {
+                AutoFlush = true
+            };
+            writer = fileWriter;
+        }
+
+        var collector = new NetworkSnapshotCollector();
+        var previous = collector.Collect(bestRouteDestinations, bestRouteInterfaceIndex);
+        WriteRecord(writer, new
+        {
+            type = "baseline",
+            recordedAtUtc = DateTimeOffset.UtcNow,
+            snapshot = previous
+        }, jsonOptions);
+
+        Console.Error.WriteLine("Read-only network watch started. Press Ctrl+C to stop.");
+
+        var earlySignals = DrainSignals(monitor);
+        if (earlySignals.Count > 0)
+        {
+            var current = collector.Collect(bestRouteDestinations, bestRouteInterfaceIndex);
+            var diff = NetworkSnapshotDiffer.Compare(previous, current, earlySignals);
+            WriteRecord(writer, new { type = "diff", diff }, jsonOptions);
+            previous = current;
+        }
+
+        while (!cancellation.IsCancellationRequested)
+        {
+            if (!monitor.WaitForChange(TimeSpan.FromMilliseconds(500)))
+            {
+                continue;
+            }
+
+            var signals = DrainSignals(monitor);
+            if (signals.Count == 0)
+            {
+                continue;
+            }
+
+            var debounce = Stopwatch.StartNew();
+            while (debounce.Elapsed < TimeSpan.FromMilliseconds(250) &&
+                   monitor.WaitForChange(TimeSpan.FromMilliseconds(50)))
+            {
+                signals.AddRange(DrainSignals(monitor));
+            }
+
+            var current = collector.Collect(bestRouteDestinations, bestRouteInterfaceIndex);
+            var diff = NetworkSnapshotDiffer.Compare(previous, current, signals);
+            WriteRecord(writer, new { type = "diff", diff }, jsonOptions);
+            previous = current;
+        }
+
+        var stop = monitor.Stop();
+        if (!stop.IsStopped)
+        {
+            throw new InvalidOperationException(
+                stop.ErrorMessage ?? "Network notification cancellation did not complete.");
+        }
+
+        Console.Error.WriteLine("Read-only network watch stopped.");
+    }
+    finally
+    {
+        Console.CancelKeyPress -= cancelHandler;
+        fileWriter?.Dispose();
+    }
+}
+
+static List<NetworkChangeEvent> DrainSignals(NetworkChangeMonitor monitor) =>
+    monitor.DrainEvents()
+        .Where(item => !item.IsInitialNotification)
+        .ToList();
+
+static void WriteRecord(TextWriter writer, object record, JsonSerializerOptions options)
+{
+    writer.WriteLine(JsonSerializer.Serialize(record, options));
+    writer.Flush();
 }
