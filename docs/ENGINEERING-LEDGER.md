@@ -134,6 +134,7 @@ Run 链接：
 - Run：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069139464
 - Run 49068926544 的第二条 diff 已确认 signal count=0、state difference=26，均为 route 项；结合计时字段回归测试和 Run 49069139464 无变化窗口零差异结果，判定原差异器存在计时元数据误报。仍未捕获或验证真实 route/interface change event。
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
+- Run #116（提交 35f2e2d00b2fd4955610bcd49623e73dc17b1716）：新增 coverage 非事实状态转换与 best-route-query collected→unsupported 回归测试，断言 stale/missing/error/unsupported/not-implemented/empty/partial 状态变化不会被伪造成 route added。Windows Build 0 warnings/0 errors，Test 25 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/5 skipped/0 failed（Windows 原生通知集成测试在 Linux 跳过）。Windows 只读 smoke：26 条 route/interface metric 关联，2 次 GetBestRoute2 成功，default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅 baseline，未观察到真实变化事件。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076205065。
 - 详细设计：docs/P0-05-WATCH-AND-SNAPSHOT-DIFF.md
 
 ### P0-06 通知生命周期压力测试（已通过 Windows CI）
