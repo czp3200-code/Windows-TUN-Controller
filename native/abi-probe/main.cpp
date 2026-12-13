@@ -56,7 +56,7 @@ int main()
     PRINT_TYPE(MIB_IPFORWARD_TABLE2);
     PRINT_OFFSET(MIB_IPFORWARD_TABLE2, NumEntries);
     PRINT_OFFSET(MIB_IPFORWARD_TABLE2, Table);
-    std::printf("array.MIB_IPFORWARD_ROW2.stride=%zu\\n", sizeof(MIB_IPFORWARD_ROW2));
+    std::printf("array.MIB_IPFORWARD_ROW2.stride=%zu\n", sizeof(MIB_IPFORWARD_ROW2));
     static_assert(offsetof(MIB_IPFORWARD_TABLE2, Table) + sizeof(MIB_IPFORWARD_ROW2) == sizeof(MIB_IPFORWARD_TABLE2));
 
     PRINT_TYPE(MIB_IPINTERFACE_ROW);
@@ -99,7 +99,7 @@ int main()
     PRINT_TYPE(MIB_IPINTERFACE_TABLE);
     PRINT_OFFSET(MIB_IPINTERFACE_TABLE, NumEntries);
     PRINT_OFFSET(MIB_IPINTERFACE_TABLE, Table);
-    std::printf("array.MIB_IPINTERFACE_ROW.stride=%zu\\n", sizeof(MIB_IPINTERFACE_ROW));
+    std::printf("array.MIB_IPINTERFACE_ROW.stride=%zu\n", sizeof(MIB_IPINTERFACE_ROW));
     static_assert(offsetof(MIB_IPINTERFACE_TABLE, Table) + sizeof(MIB_IPINTERFACE_ROW) == sizeof(MIB_IPINTERFACE_TABLE));
     PRINT_TYPE(NL_INTERFACE_OFFLOAD_ROD);
 
