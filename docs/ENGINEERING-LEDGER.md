@@ -138,6 +138,7 @@ Run 链接：
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
 - Run #116（提交 35f2e2d00b2fd4955610bcd49623e73dc17b1716）：新增 coverage 非事实状态转换与 best-route-query collected→unsupported 回归测试，断言 stale/missing/error/unsupported/not-implemented/empty/partial 状态变化不会被伪造成 route added。Windows Build 0 warnings/0 errors，Test 25 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/5 skipped/0 failed（Windows 原生通知集成测试在 Linux 跳过）。Windows 只读 smoke：26 条 route/interface metric 关联，2 次 GetBestRoute2 成功，default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅 baseline，未观察到真实变化事件。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076205065。
 - Run #120（提交 8095baf88baca5a1ad8333a085ca29a29a63bd20）：修复重复 identity 差异载荷的 JSON 表示；重复项 BeforeJson/AfterJson 现在为可解析 JSON array，新增测试验证前后 payload 可由 JsonDocument 解析并保留多重项。Windows Build 0 warnings/0 errors，Test 25 passed/1 skipped；Linux Build 0 warnings/0 errors，Test 21 passed/5 skipped。Windows 只读 smoke：26 条 route/interface metric 关联，2 次 GetBestRoute2 成功，IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅 baseline，未观察到真实变化事件。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076512200。
+- Run 49078262432（workflow watch-soak，提交 67cb2f6）：新增 Windows scheduled/manual 120 秒只读 watch soak。Windows Build 0 warnings/0 errors；完整运行 120 秒，JSONL 1 条 baseline、0 条 diff、0 个通知信号；记录解析成功，未修改系统网络配置。该结果证明 2 分钟无变化窗口稳定，不证明真实变化事件处理。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49078262432。
 - 详细设计：docs/P0-05-WATCH-AND-SNAPSHOT-DIFF.md
 
 ### P0-06 通知生命周期压力测试（已通过 Windows CI）
@@ -161,7 +162,7 @@ Run 链接：
 
 ## 9. 下一项唯一接续任务
 
-P0-06：验证真实 route/interface change event 的处理准确性，并加强 watch 长时间运行、重复/突发通知和关闭竞态测试。当前 CI 已证明无变化窗口不会因 route age/lifetime 计时字段产生误报；尚未证明自然网络变化或第三方 VPN/TUN 启停会产生正确信号和差异。不得主动修改系统网络状态来制造测试事件；不得把初始通知当成实际变化，也不得宣称 Windows 10/11 桌面验收完成。
+P0-06：优先验证真实 route/interface change event 的处理准确性。已增加并通过 Windows 120 秒只读 watch soak（仅 baseline，无变化信号），并修复 callback lease 平衡与 Stop drain 竞态；仍未证明自然网络变化或第三方 VPN/TUN 启停会产生正确信号和差异。后续可继续扩展更长 soak 与高频/重复通知压力测试，但不能用合成 callback 代替真实事件验收。不得主动修改系统网络状态来制造测试事件；不得把初始通知当成实际变化，也不得宣称 Windows 10/11 桌面验收完成。
 
 ## 10. 协作规则
 
