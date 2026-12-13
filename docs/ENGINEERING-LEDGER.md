@@ -127,7 +127,7 @@ Run 链接：
 - 修复：NetworkSnapshotDiffer 比较 route 时排除 AgeSeconds、ValidLifetimeSeconds、PreferredLifetimeSeconds；完整快照仍保留这些字段。新增计时字段变化不应触发状态差异的回归测试。
 - Run 49069139464：Windows Test 19 passed/1 skipped，Linux Test 18 passed/2 skipped；2 秒 watch 只输出 baseline（1 条 JSONL），没有通知信号和状态差异，说明无变化窗口不再产生 26 条路由误报；Windows smoke 成功。snapshot SHA-256 900151ABB535C7046A9D4F45E12C7870DE4C85D1559B4BABCB6D2081766E0AE9。
 - Run：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069139464
-- Watch 的第二条 diff 记录尚未有详细信号/差异摘要，不能宣称它证明了真实网络变化事件。后续 CI 将记录 signal count 和 state difference count，以区分自然系统事件与其他状态变化。
+- Run 49068926544 的第二条 diff 已确认 signal count=0、state difference=26，均为 route 项；结合计时字段回归测试和 Run 49069139464 无变化窗口零差异结果，判定原差异器存在计时元数据误报。仍未捕获或验证真实 route/interface change event。
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
 - 详细设计：docs/P0-05-WATCH-AND-SNAPSHOT-DIFF.md
 
