@@ -229,5 +229,6 @@ Microsoft Learn: https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf
 - Run 49069395125 进一步验证：从真实 IPv4 默认路由中识别接口 index 14，并在该接口上查询外部目的地址 8.8.8.8，GetBestRoute2 status=collected、无错误码。由此可排除“所有非 loopback 接口调用都失败”的判断；87 与目标地址/接口组合有关，但当前不将其擅自解释为 no-route。
 - 当前成功验证覆盖的是指定 loopback 接口和两个 loopback 目标，不代表其他接口、TUN 接口或真实 VPN 场景已验证。
 - Run 49069395125：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069395125；Windows Test 19 passed/1 skipped，Linux Test 18 passed/2 skipped；default-route interface index 14 + destination 8.8.8.8 查询成功。
+- Run 49069912893：再次验证 IPv4 default-route interface index 14 + 8.8.8.8，GetBestRoute2 collected；runner 没有 IPv6 default route，因此 IPv6 非 loopback 查询按条件跳过（不是测试失败）。Windows Build/Test/Smoke 成功，Linux Build/Test 成功；snapshot SHA-256 A663ABABFAEC127A5558E3BF11A5A276C12187C05BE9EB102AB2FEFDCA877C1C。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069912893。
 - 仍需在 Windows 10/11 实机及真实第三方 TUN 环境中验证接口 LUID/Index、SourceAddress 选择和接口约束行为。
 - 仍不能将 per-interface GetBestRoute2 结果描述为全系统唯一选路结果。
