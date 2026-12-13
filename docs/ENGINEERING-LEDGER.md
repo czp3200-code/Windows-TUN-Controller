@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：czp3200-code/Windows-TUN-Controller
 分支：main
-本次账本更新前 HEAD：ddaa38fede54a5447ca2b4e5618a3a0fe556e8fc（账本提交后以 main 最新 HEAD 为准）
+本次账本更新前 HEAD：2824ac09cabc1c87e6b8da4e5d10b47182d60ed5（账本提交后以 main 最新 HEAD 为准）
 
 ## 1. 产品边界（不可越过）
 
@@ -28,6 +28,7 @@
 - IPv4/IPv6 路由表（GetIpForwardTable2）。
 - IPv4/IPv6 接口 metric（分别调用 GetIpInterfaceTable）。
 - 按地址族、InterfaceLuid、InterfaceIndex 关联路由与接口 metric。
+- 可选 GetBestRoute2 查询：显式目标地址、按接口 LUID/Index 约束；支持 --interface-index 过滤。默认不发起此查询。
 - 路由 metric offset、接口 metric、combined metric；未使用的 route metric offset 或缺失接口 metric 时，combined metric 保持 null。
 
 原生资源生命周期：
@@ -89,9 +90,21 @@ Run 链接：
 
 为避免公开 GitHub Actions artifact 暴露 runner 的完整网络地址和路由信息，目前只在 CI 日志保存采集数量、覆盖状态和 SHA-256，不上传完整网络快照 JSON。
 
-## 5. 当前未完成项
 
-- GetBestRoute2：单独查询指定目的地址的系统实际选路，不能把路由表候选项冒充最终选路。
+## 5. P0-03 GetBestRoute2 接入与参数调查
+
+- Microsoft Learn 契约：https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getbestroute2
+- API 需要有效 DestinationAddress、BestRoute、BestSourceAddress，并至少提供 InterfaceLuid 或 InterfaceIndex；SourceAddress 可为 NULL。当前实现传入接口表中的 LUID 和 Index，结果明确标记 selectionScope=interface-luid+index。
+- CLI 支持重复 --best-route <IP>；可选 --interface-index <index> 限制查询到指定接口。默认不查询。
+- 查询按接口约束，不是全系统唯一 winner；不把路由表候选项与 GetBestRoute2 返回值混为一谈。
+- Run 49066406901、49066711197、49066873218、49067054923：对多个接口查询 loopback 目标时，loopback interface index 1 成功，但 interface index 10/14 返回 ERROR_INVALID_PARAMETER (87)。已记录 LUID、Index、status 和 errorCode；不能擅自解释成 no-route。
+- Run 49067258508：使用 --interface-index 1 后，127.0.0.1 和 ::1 两个 GetBestRoute2 查询均成功；best-route-query coverage=collected。Windows Build/Test/Smoke Test 成功，Linux Build/Test 成功；snapshot SHA-256 1DD5FB43365340D67D3460048094779C0E8C90BA4EEABB3B624EC4C45CCA261A。
+- Run #58：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49067258508
+- ERROR_INVALID_PARAMETER (87) 在非 loopback 接口上的根因仍未解决；不宣称所有接口查询均通过。
+
+## 6. 当前未完成项
+
+- GetBestRoute2 已有首轮按接口约束实现；查询结果不是全系统唯一选路。部分非 loopback 接口查询仍返回 ERROR_INVALID_PARAMETER (87)，根因未明。
 - 网络变化通知：注册、取消、并发、生命周期、重复通知和关闭竞态。
 - WFP 只读枚举。
 - 快照前后差异、稳定身份关联和长期审计。
@@ -99,10 +112,10 @@ Run 链接：
 - 更广的真实测试矩阵：无 VPN、单/双 VPN、强制退出、服务崩溃、虚拟网卡消失、网络切换、DHCP、休眠恢复、IPv4/IPv6、DNS 变化、第三方升级/卸载。
 - P0 全部验收前不进入 P1 冲突检测，更不进入主动保护写操作。
 
-## 6. 下一项唯一接续任务
+## 7. 下一项唯一接续任务
 
-P0-03：实现只读 GetBestRoute2 查询并增加独立测试与 Windows smoke test。必须把指定目的地址的查询结果单独建模，与 GetIpForwardTable2 返回的候选路由集合明确区分；不修改系统状态。之后再处理网络变化通知和前后快照差异。
+P0-04：研究并实现只读网络变化通知，优先 NotifyRouteChange2 与 NotifyIpInterfaceChange，明确注册/取消语义、回调线程、并发关闭竞态、句柄生命周期及 CancelMibChangeNotify2 释放；增加真实 Windows smoke test 和重复注册/取消测试。仍不修改系统网络状态。
 
-## 7. 协作规则
+## 8. 协作规则
 
 证据优先；计划不算交付；不虚报测试、CI 或 Windows 实机验收；不修改无关模块；发现问题如实登记；先观察后干预；不确认所有权与授权不得写系统状态。每轮争取完成 1～2 项真实工程任务，未完成事项必须保留并由下一轮接续。
