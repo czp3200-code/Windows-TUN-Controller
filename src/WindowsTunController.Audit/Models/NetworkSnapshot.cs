@@ -7,6 +7,8 @@ public sealed record NetworkSnapshot(
     string OperatingSystem,
     IReadOnlyList<CapabilityStatus> Coverage,
     IReadOnlyList<NetworkAdapterSnapshot> Adapters,
+    IReadOnlyList<IpRouteSnapshot> Routes,
+    IReadOnlyList<IpInterfaceMetricSnapshot> InterfaceMetrics,
     IReadOnlyList<CollectionError> Errors);
 
 public sealed record CapabilityStatus(
@@ -33,3 +35,31 @@ public sealed record CollectionError(
     string Scope,
     string ErrorType,
     string Message);
+
+public sealed record IpRouteSnapshot(
+    string AddressFamily,
+    string DestinationPrefix,
+    string NextHop,
+    ulong InterfaceLuid,
+    uint InterfaceIndex,
+    byte SitePrefixLength,
+    uint ValidLifetimeSeconds,
+    uint PreferredLifetimeSeconds,
+    uint RouteMetricOffset,
+    int Protocol,
+    bool Loopback,
+    bool AutoconfigureAddress,
+    bool Publish,
+    bool Immortal,
+    uint AgeSeconds,
+    int Origin,
+    uint? InterfaceMetric,
+    ulong? CombinedMetric);
+
+public sealed record IpInterfaceMetricSnapshot(
+    string AddressFamily,
+    ulong InterfaceLuid,
+    uint InterfaceIndex,
+    uint Metric,
+    bool UseAutomaticMetric,
+    uint NlMtu);
