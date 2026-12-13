@@ -191,12 +191,18 @@ internal sealed class NetworkChangeMonitor : IDisposable
             {
                 // Stop new callback entries, then wait for callbacks that already acquired
                 // a lease before disposing callback-owned synchronization objects.
-                if (Volatile.Read(ref _contextHandleAllocated) == 1)
+                lock (CallbackContexts)
                 {
-                    CallbackContexts.TryRemove(GCHandle.ToIntPtr(_contextHandle), out _);
-                }
+                    if (Volatile.Read(ref _contextHandleAllocated) == 1)
+                    {
+                        CallbackContexts.TryRemove(GCHandle.ToIntPtr(_contextHandle), out _);
+                    }
 
-                _context.StopAcceptingCallbacksAndWait();
+                    // Serialize registry lookup + callback lease acquisition with shutdown.
+                    // Once this lock is released, no new callback can enter and all accepted
+                    // callbacks have drained.
+                    _context.StopAcceptingCallbacksAndWait();
+                }
 
                 if (Interlocked.Exchange(ref _contextHandleAllocated, 0) == 1)
                 {
@@ -233,7 +239,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
     private static void OnRouteChange(IntPtr callerContext, IntPtr rowPointer, int notificationType)
     {
         var context = ResolveContext(callerContext);
-        if (context is null || !context.TryEnterCallback())
+        if (context is null)
         {
             return;
         }
@@ -347,9 +353,16 @@ internal sealed class NetworkChangeMonitor : IDisposable
             return null;
         }
 
-        return CallbackContexts.TryGetValue(callerContext, out var context)
-            ? context
-            : null;
+        lock (CallbackContexts)
+        {
+            if (!CallbackContexts.TryGetValue(callerContext, out var context) ||
+                !context.TryEnterCallback())
+            {
+                return null;
+            }
+
+            return context;
+        }
     }
 
     private static string GetFamilyName(ushort family) => family switch
