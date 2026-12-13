@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -13,6 +14,7 @@ public static class GitHubActionsEvidenceVerifier
     public static bool Verify(
         ReadOnlySpan<byte> signedArtifact,
         ReadOnlySpan<byte> downloadedArtifactArchive,
+        string signedArtifactEntryPath,
         string workflowRunJson,
         string jobJson,
         string artifactJson,
@@ -27,6 +29,7 @@ public static class GitHubActionsEvidenceVerifier
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(trustedKeys);
+        ArgumentException.ThrowIfNullOrWhiteSpace(signedArtifactEntryPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedRepository);
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedWorkflowPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedWorkflowRevision);
@@ -89,6 +92,11 @@ public static class GitHubActionsEvidenceVerifier
                 return false;
             }
 
+            if (!ArchiveContainsExactEntry(downloadedArtifactArchive, signedArtifactEntryPath, signedArtifact))
+            {
+                return false;
+            }
+
             var reportedDigest = RequiredString(artifactRoot, "digest");
             var actualDigest = "sha256:" + Convert.ToHexString(SHA256.HashData(downloadedArtifactArchive)).ToLowerInvariant();
             if (!string.Equals(reportedDigest, actualDigest, StringComparison.OrdinalIgnoreCase))
@@ -110,10 +118,44 @@ public static class GitHubActionsEvidenceVerifier
         }
         catch (Exception exception) when (
             exception is JsonException or InvalidOperationException or FormatException or
-            KeyNotFoundException or ArgumentException or OverflowException)
+            KeyNotFoundException or ArgumentException or OverflowException or IOException)
         {
             return false;
         }
+    }
+
+    private static bool ArchiveContainsExactEntry(
+        ReadOnlySpan<byte> archiveBytes,
+        string entryPath,
+        ReadOnlySpan<byte> expectedContent)
+    {
+        using var archiveStream = new MemoryStream(archiveBytes.ToArray(), writable: false);
+        using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: false);
+        ZipArchiveEntry? matchedEntry = null;
+        foreach (var entry in archive.Entries)
+        {
+            if (!string.Equals(entry.FullName, entryPath, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (matchedEntry is not null || entry.Length != expectedContent.Length)
+            {
+                return false;
+            }
+
+            matchedEntry = entry;
+        }
+
+        if (matchedEntry is null)
+        {
+            return false;
+        }
+
+        using var entryStream = matchedEntry.Open();
+        using var contentStream = new MemoryStream();
+        entryStream.CopyTo(contentStream);
+        return CryptographicOperations.FixedTimeEquals(contentStream.ToArray(), expectedContent);
     }
 
     private static JsonElement RequiredObject(JsonElement element, string name)
