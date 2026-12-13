@@ -1,6 +1,6 @@
 # P0-04：网络变化通知与生命周期设计
 
-状态：首轮只读注册、初始回调和取消生命周期已在 GitHub Actions Windows Server 2025 x64 runner 验证；真实路由/接口变化事件、Windows 10/11 桌面验证和持续监控集成仍未完成。
+状态：只读注册、初始回调、取消生命周期和 watch 集成已在 GitHub Actions Windows Server 2025 x64 runner 验证；真实路由/接口变化事件和 Windows 10/11 桌面验证仍未完成。
 
 ## 1. API 契约
 
@@ -49,10 +49,13 @@ Run 49067944732：
 首轮失败历史：
 - Run 49067700720：Windows 测试失败，实际收到 4 次初始通知，而旧断言只期待 2 次。没有忽略多余回调；按 AF_UNSPEC 的 IPv4/IPv6 行为修正计数和断言，后续 Run 49067944732 通过。
 
-## 5. 未完成事项
+## 5. 后续加固与验证
 
-- 尚未在测试中人为制造路由变化或接口变化；当前测试只证明注册确认回调和取消生命周期。为遵守只读边界，不通过修改系统路由/接口来制造事件。
+- Run 49069682471 增加 repeated registration/cancellation（3 轮）和 concurrent Stop（4 个并发调用）集成测试；Windows Test 21 passed / 1 skipped，Linux Test 18 passed / 4 skipped，Build 和 Windows read-only smoke 均成功。
+- 测试在重复注册周期中执行 GC.Collect/WaitForPendingFinalizers，随后仍成功收到初始回调并取消两项注册；并发 Stop 结果均 IsStopped，只有一个调用实际执行两项 native cancellation。
+- CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069682471
+- 尚未在测试中人为制造路由变化或接口变化；当前真实 Windows 测试证明注册确认回调、队列唤醒、重复注册/取消、并发 Stop 和上下文生命周期，不证明真实变化事件行已被处理。
 - 需要在自然发生的真实网络变化、第三方 VPN/TUN 启停场景下观察实际事件行数据。
 - 需要验证 Windows 10/11 桌面环境。
-- NetworkChangeMonitor 当前是内部组件，尚未接入长期运行的 watch 命令、事件去重/合并、快照重采集和前后差异流水线。
+- NetworkChangeMonitor 已接入 --watch、事件合并、快照重采集和前后差异流水线；细节见 docs/P0-05-WATCH-AND-SNAPSHOT-DIFF.md。
 - 不得把初始通知当成网络变化，不得在回调中执行系统写操作或取消本句柄。
