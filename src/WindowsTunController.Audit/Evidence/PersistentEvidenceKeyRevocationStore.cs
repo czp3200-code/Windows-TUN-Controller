@@ -5,6 +5,52 @@ using System.Text.Json;
 namespace WindowsTunController.Audit.Evidence;
 
 /// <summary>
+/// Independently protected monotonic checkpoint for the revocation journal.
+/// Implementations must provide atomic compare-and-advance semantics backed by a
+/// trust domain that an attacker cannot roll back together with the local journal.
+/// </summary>
+public interface IEvidenceRevocationHighWaterAnchor
+{
+    long ReadSequence();
+    bool TryAdvance(long expectedCurrentSequence, long newSequence);
+}
+
+/// <summary>
+/// Validates local journal state against an independent monotonic checkpoint.
+/// A local journal behind the anchor is rejected; a journal ahead of the anchor
+/// may advance it only through an atomic compare-and-advance operation.
+/// </summary>
+public static class EvidenceRevocationAnchorValidation
+{
+    public static bool ValidateAndAdvance(
+        PersistentEvidenceKeyRevocationStore store,
+        IEvidenceRevocationHighWaterAnchor anchor)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(anchor);
+
+        var localSequence = store.GetHighWaterSequence();
+        var anchoredSequence = anchor.ReadSequence();
+        if (anchoredSequence < 0 || localSequence < anchoredSequence)
+        {
+            return false;
+        }
+
+        if (localSequence == anchoredSequence)
+        {
+            return true;
+        }
+
+        if (anchor.TryAdvance(anchoredSequence, localSequence))
+        {
+            return anchor.ReadSequence() == localSequence;
+        }
+
+        return anchor.ReadSequence() == localSequence;
+    }
+}
+
+/// <summary>
 /// Durable local revocation journal. Each append is serialized across processes by an
 /// exclusive lock file, flushed to disk, and linked to the preceding record by SHA-256.
 /// This detects accidental corruption and ordinary partial writes, but does NOT prevent
