@@ -1,0 +1,386 @@
+using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Net;
+using System.Runtime.InteropServices;
+using WindowsTunController.Audit.Models;
+
+namespace WindowsTunController.Audit.Native;
+
+internal sealed class NetworkChangeMonitor : IDisposable
+{
+    private const int MibInitialNotification = 3;
+
+    private static readonly IpHelperNativeMethods.IpForwardChangeCallback RouteCallback = OnRouteChange;
+    private static readonly IpHelperNativeMethods.IpInterfaceChangeCallback InterfaceCallback = OnInterfaceChange;
+
+    private readonly CallbackContext _context = new();
+    private GCHandle _contextHandle;
+    private int _contextHandleAllocated;
+    private IntPtr _routeNotificationHandle;
+    private IntPtr _interfaceNotificationHandle;
+    private int _started;
+    private int _stopGate;
+    private int _disposed;
+
+    internal int CallbackErrorCount => _context.CallbackErrorCount;
+
+    internal void Start(bool requestInitialNotifications = false)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("Network change notifications are supported on Windows only.");
+        }
+
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (Interlocked.CompareExchange(ref _started, 1, 0) != 0)
+        {
+            throw new InvalidOperationException("This network change monitor can only be started once.");
+        }
+
+        _context.ConfigureInitialNotifications(requestInitialNotifications);
+        _contextHandle = GCHandle.Alloc(_context, GCHandleType.Normal);
+        Volatile.Write(ref _contextHandleAllocated, 1);
+        var callerContext = GCHandle.ToIntPtr(_contextHandle);
+
+        try
+        {
+            var routeStatus = IpHelperNativeMethods.NotifyRouteChange2(
+                IpHelperNativeMethods.AddressFamilyUnspecified,
+                RouteCallback,
+                callerContext,
+                requestInitialNotifications,
+                out var routeHandle);
+
+            if (routeHandle != IntPtr.Zero)
+            {
+                Interlocked.Exchange(ref _routeNotificationHandle, routeHandle);
+            }
+
+            if (routeStatus != 0)
+            {
+                throw new Win32Exception(
+                    unchecked((int)routeStatus),
+                    $"NotifyRouteChange2 returned {routeStatus}.");
+            }
+
+            if (routeHandle == IntPtr.Zero)
+            {
+                throw new InvalidDataException("NotifyRouteChange2 succeeded without returning a notification handle.");
+            }
+
+            var interfaceStatus = IpHelperNativeMethods.NotifyIpInterfaceChange(
+                IpHelperNativeMethods.AddressFamilyUnspecified,
+                InterfaceCallback,
+                callerContext,
+                requestInitialNotifications,
+                out var interfaceHandle);
+
+            if (interfaceHandle != IntPtr.Zero)
+            {
+                Interlocked.Exchange(ref _interfaceNotificationHandle, interfaceHandle);
+            }
+
+            if (interfaceStatus != 0)
+            {
+                throw new Win32Exception(
+                    unchecked((int)interfaceStatus),
+                    $"NotifyIpInterfaceChange returned {interfaceStatus}.");
+            }
+
+            if (interfaceHandle == IntPtr.Zero)
+            {
+                throw new InvalidDataException("NotifyIpInterfaceChange succeeded without returning a notification handle.");
+            }
+        }
+        catch (Exception registrationException)
+        {
+            var cleanup = Stop();
+            if (!cleanup.IsStopped)
+            {
+                throw new AggregateException(
+                    "Notification registration failed and cleanup did not fully complete.",
+                    registrationException,
+                    new InvalidOperationException(cleanup.ErrorMessage));
+            }
+
+            throw;
+        }
+    }
+
+    internal bool WaitForInitialNotifications(TimeSpan timeout) =>
+        _context.WaitForInitialNotifications(timeout);
+
+    internal IReadOnlyList<NetworkChangeEvent> DrainEvents()
+    {
+        var events = new List<NetworkChangeEvent>();
+        while (_context.Events.TryDequeue(out var item))
+        {
+            events.Add(item);
+        }
+
+        return events;
+    }
+
+    internal NetworkChangeStopResult Stop()
+    {
+        if (Interlocked.CompareExchange(ref _stopGate, 1, 0) != 0)
+        {
+            return new NetworkChangeStopResult(
+                false, null, null, "Another thread is already stopping the notification registrations.");
+        }
+
+        try
+        {
+            _context.MarkStopping();
+
+            uint? routeStatus = null;
+            uint? interfaceStatus = null;
+            var errors = new List<string>();
+
+            var routeHandle = Interlocked.Exchange(ref _routeNotificationHandle, IntPtr.Zero);
+            if (routeHandle != IntPtr.Zero)
+            {
+                try
+                {
+                    routeStatus = IpHelperNativeMethods.CancelMibChangeNotify2(routeHandle);
+                    if (routeStatus != 0)
+                    {
+                        Interlocked.CompareExchange(ref _routeNotificationHandle, routeHandle, IntPtr.Zero);
+                        errors.Add($"CancelMibChangeNotify2(route) returned {routeStatus}.");
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Interlocked.CompareExchange(ref _routeNotificationHandle, routeHandle, IntPtr.Zero);
+                    errors.Add($"CancelMibChangeNotify2(route) threw {exception.GetType().Name}: {exception.Message}");
+                }
+            }
+
+            var interfaceHandle = Interlocked.Exchange(ref _interfaceNotificationHandle, IntPtr.Zero);
+            if (interfaceHandle != IntPtr.Zero)
+            {
+                try
+                {
+                    interfaceStatus = IpHelperNativeMethods.CancelMibChangeNotify2(interfaceHandle);
+                    if (interfaceStatus != 0)
+                    {
+                        Interlocked.CompareExchange(ref _interfaceNotificationHandle, interfaceHandle, IntPtr.Zero);
+                        errors.Add($"CancelMibChangeNotify2(interface) returned {interfaceStatus}.");
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Interlocked.CompareExchange(ref _interfaceNotificationHandle, interfaceHandle, IntPtr.Zero);
+                    errors.Add($"CancelMibChangeNotify2(interface) threw {exception.GetType().Name}: {exception.Message}");
+                }
+            }
+
+            var stopped =
+                Volatile.Read(ref _routeNotificationHandle) == IntPtr.Zero &&
+                Volatile.Read(ref _interfaceNotificationHandle) == IntPtr.Zero;
+
+            if (stopped && Interlocked.Exchange(ref _contextHandleAllocated, 0) == 1)
+            {
+                _contextHandle.Free();
+                _context.Dispose();
+            }
+
+            return new NetworkChangeStopResult(
+                stopped,
+                routeStatus,
+                interfaceStatus,
+                errors.Count == 0 ? null : string.Join(" ", errors));
+        }
+        finally
+        {
+            Volatile.Write(ref _stopGate, 0);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        var result = Stop();
+        if (!result.IsStopped)
+        {
+            Volatile.Write(ref _disposed, 0);
+            throw new InvalidOperationException(
+                result.ErrorMessage ?? "Network change notification registrations were not fully cancelled.");
+        }
+    }
+
+    private static void OnRouteChange(IntPtr callerContext, IntPtr rowPointer, int notificationType)
+    {
+        var context = ResolveContext(callerContext);
+        if (context is null || context.IsStopping)
+        {
+            return;
+        }
+
+        try
+        {
+            NetworkChangeEvent changeEvent;
+            if (rowPointer == IntPtr.Zero)
+            {
+                changeEvent = new NetworkChangeEvent(
+                    "route",
+                    notificationType,
+                    notificationType == MibInitialNotification,
+                    null, null, null, null, null,
+                    DateTimeOffset.UtcNow,
+                    null);
+            }
+            else
+            {
+                var row = Marshal.PtrToStructure<NativeMibIpForwardRow2>(rowPointer);
+                var destination = NativeNetworkDataCollector.ToIpAddress(row.DestinationPrefix.Prefix);
+                var nextHop = NativeNetworkDataCollector.ToIpAddress(row.NextHop);
+                changeEvent = new NetworkChangeEvent(
+                    "route",
+                    notificationType,
+                    notificationType == MibInitialNotification,
+                    GetFamilyName(row.DestinationPrefix.Prefix.Family),
+                    row.InterfaceLuid.Value,
+                    row.InterfaceIndex,
+                    $"{destination}/{row.DestinationPrefix.PrefixLength}",
+                    nextHop.ToString(),
+                    DateTimeOffset.UtcNow,
+                    null);
+            }
+
+            context.Events.Enqueue(changeEvent);
+            if (notificationType == MibInitialNotification)
+            {
+                context.MarkInitialNotificationReceived();
+            }
+        }
+        catch
+        {
+            context.RecordCallbackError();
+        }
+    }
+
+    private static void OnInterfaceChange(IntPtr callerContext, IntPtr rowPointer, int notificationType)
+    {
+        var context = ResolveContext(callerContext);
+        if (context is null || context.IsStopping)
+        {
+            return;
+        }
+
+        try
+        {
+            NetworkChangeEvent changeEvent;
+            if (rowPointer == IntPtr.Zero)
+            {
+                changeEvent = new NetworkChangeEvent(
+                    "interface",
+                    notificationType,
+                    notificationType == MibInitialNotification,
+                    null, null, null, null, null,
+                    DateTimeOffset.UtcNow,
+                    null);
+            }
+            else
+            {
+                var row = Marshal.PtrToStructure<NativeMibIpInterfaceRow>(rowPointer);
+                changeEvent = new NetworkChangeEvent(
+                    "interface",
+                    notificationType,
+                    notificationType == MibInitialNotification,
+                    GetFamilyName(row.Family),
+                    row.InterfaceLuid.Value,
+                    row.InterfaceIndex,
+                    null,
+                    null,
+                    DateTimeOffset.UtcNow,
+                    null);
+            }
+
+            context.Events.Enqueue(changeEvent);
+            if (notificationType == MibInitialNotification)
+            {
+                context.MarkInitialNotificationReceived();
+            }
+        }
+        catch
+        {
+            context.RecordCallbackError();
+        }
+    }
+
+    private static CallbackContext? ResolveContext(IntPtr callerContext)
+    {
+        if (callerContext == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            return GCHandle.FromIntPtr(callerContext).Target as CallbackContext;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string GetFamilyName(ushort family) => family switch
+    {
+        IpHelperNativeMethods.AddressFamilyIpv4 => "ipv4",
+        IpHelperNativeMethods.AddressFamilyIpv6 => "ipv6",
+        _ => $"unknown:{family}"
+    };
+
+    private sealed class CallbackContext : IDisposable
+    {
+        private readonly ManualResetEventSlim _initialNotificationsReceived = new(false);
+        private int _initialNotificationsRemaining;
+        private int _initialNotificationsRequested;
+        private int _stopping;
+        private int _callbackErrorCount;
+
+        internal ConcurrentQueue<NetworkChangeEvent> Events { get; } = new();
+        internal int CallbackErrorCount => Volatile.Read(ref _callbackErrorCount);
+        internal bool IsStopping => Volatile.Read(ref _stopping) != 0;
+
+        internal void ConfigureInitialNotifications(bool requested)
+        {
+            Volatile.Write(ref _initialNotificationsRequested, requested ? 1 : 0);
+            Volatile.Write(ref _initialNotificationsRemaining, requested ? 2 : 0);
+        }
+
+        internal bool WaitForInitialNotifications(TimeSpan timeout) =>
+            Volatile.Read(ref _initialNotificationsRequested) != 0 &&
+            _initialNotificationsReceived.Wait(timeout);
+
+        internal void MarkInitialNotificationReceived()
+        {
+            if (Volatile.Read(ref _initialNotificationsRequested) == 0)
+            {
+                return;
+            }
+
+            if (Interlocked.Decrement(ref _initialNotificationsRemaining) <= 0)
+            {
+                _initialNotificationsReceived.Set();
+            }
+        }
+
+        internal void MarkStopping() => Volatile.Write(ref _stopping, 1);
+        internal void RecordCallbackError() => Interlocked.Increment(ref _callbackErrorCount);
+
+        public void Dispose() => _initialNotificationsReceived.Dispose();
+    }
+}
+
+internal sealed record NetworkChangeStopResult(
+    bool IsStopped,
+    uint? RouteCancelStatus,
+    uint? InterfaceCancelStatus,
+    string? ErrorMessage);
