@@ -53,11 +53,12 @@ NetworkSnapshotDiffer 当前比较：
   - https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069139464
   - https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069395125
 
+- Run 49073550766（提交 e1bcb3a）：Windows Build/Test/Smoke 全部成功；Windows Test 22 passed / 1 skipped / 0 failed，新增 10 轮 GC 压力下的并发 Stop 生命周期测试通过；ABI Probe 编译运行并上传 artifact；只读采集检查 26 条 route/interface metric 关联、2 次 GetBestRoute2 成功（loopback 目标）、IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅输出 1 条 baseline（无真实变化事件）。Linux Build/Test 成功。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49073550766。
+
 当前 CI 证明有界 watch 启停、baseline JSONL、无变化窗口零误报和差异器回归；没有证明真实 route/interface 变化事件已被正确触发和处理。未人为修改系统网络状态来制造事件。
 
 ## 5. 未完成
 
-- 在自然发生的真实网络变化、第三方 VPN/TUN 启停场景中验证 route/interface callback 行数据与差异准确性。
 - 在自然发生的真实网络变化、第三方 VPN/TUN 启停场景中验证 route/interface callback 行数据与差异准确性。
 - 验证持续高频事件、重复通知、丢失/合并行为和长时间运行资源稳定性。
 - Windows 10/11 桌面实机验收。
