@@ -1,0 +1,136 @@
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using WindowsTunController.Audit.Models;
+
+namespace WindowsTunController.Audit;
+
+public sealed class NetworkSnapshotCollector
+{
+    public NetworkSnapshot Collect()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException(
+                "Windows TUN Controller audit collection is supported on Windows only.");
+        }
+
+        var adapters = new List<NetworkAdapterSnapshot>();
+        var errors = new List<CollectionError>();
+
+        NetworkInterface[] interfaces;
+        try
+        {
+            interfaces = NetworkInterface.GetAllNetworkInterfaces();
+        }
+        catch (Exception ex)
+        {
+            errors.Add(ToError("network-interfaces", ex));
+            interfaces = [];
+        }
+
+        foreach (var networkInterface in interfaces)
+        {
+            try
+            {
+                adapters.Add(CaptureAdapter(networkInterface));
+            }
+            catch (Exception ex)
+            {
+                errors.Add(ToError($"adapter:{networkInterface.Id}", ex));
+            }
+        }
+
+        return new NetworkSnapshot(
+            SchemaVersion: 1,
+            CapturedAtUtc: DateTimeOffset.UtcNow,
+            CollectorVersion: "0.1.0",
+            OperatingSystem: Environment.OSVersion.VersionString,
+            Coverage:
+            [
+                new("network-adapters", "collected",
+                    "Enumerated adapters using System.Net.NetworkInformation."),
+                new("unicast-addresses", "collected",
+                    "Captured addresses and prefix lengths exposed by the managed API."),
+                new("gateway-addresses", "collected",
+                    "Captured gateway addresses exposed by the managed API."),
+                new("dns-server-configuration", "collected",
+                    "Captured per-interface DNS server addresses exposed by the managed API."),
+                new("ipv4-ipv6-routes", "not-implemented",
+                    "Native GetIpForwardTable2 integration is the next implementation step."),
+                new("interface-metrics", "not-implemented",
+                    "Native GetIpInterfaceTable/GetIpInterfaceEntry integration is pending."),
+                new("wfp-inventory", "not-implemented",
+                    "WFP enumeration is deliberately outside this initial read-only collector.")
+            ],
+            Adapters: adapters,
+            Errors: errors);
+    }
+
+    private static NetworkAdapterSnapshot CaptureAdapter(NetworkInterface networkInterface)
+    {
+        var properties = networkInterface.GetIPProperties();
+
+        int? ipv4Index = null;
+        int? ipv6Index = null;
+        int? mtu = null;
+        bool? dhcpEnabled = null;
+
+        try
+        {
+            ipv4Index = properties.GetIPv4Properties()?.Index;
+            dhcpEnabled = properties.GetIPv4Properties()?.IsDhcpEnabled;
+        }
+        catch (NetworkInformationException)
+        {
+            // Some interface types do not expose IPv4 properties.
+        }
+
+        try
+        {
+            ipv6Index = properties.GetIPv6Properties()?.Index;
+        }
+        catch (NetworkInformationException)
+        {
+            // Some interface types do not expose IPv6 properties.
+        }
+
+        try
+        {
+            mtu = properties.GetIPv4Properties()?.Mtu;
+        }
+        catch (NetworkInformationException)
+        {
+            // MTU remains unknown when the interface does not expose IPv4 properties.
+        }
+
+        var unicast = properties.UnicastAddresses
+            .Select(address => $"{address.Address}/{address.PrefixLength}")
+            .ToArray();
+
+        var gateways = properties.GatewayAddresses
+            .Select(gateway => gateway.Address.ToString())
+            .ToArray();
+
+        var dnsServers = properties.DnsAddresses
+            .Select(address => address.ToString())
+            .ToArray();
+
+        return new NetworkAdapterSnapshot(
+            Id: networkInterface.Id,
+            Name: networkInterface.Name,
+            Description: networkInterface.Description,
+            NetworkInterfaceType: networkInterface.NetworkInterfaceType.ToString(),
+            OperationalStatus: networkInterface.OperationalStatus.ToString(),
+            SpeedBitsPerSecond: networkInterface.Speed,
+            Ipv4Index: ipv4Index,
+            Ipv6Index: ipv6Index,
+            Mtu: mtu,
+            DhcpEnabled: dhcpEnabled,
+            UnicastAddresses: unicast,
+            GatewayAddresses: gateways,
+            DnsServers: dnsServers);
+    }
+
+    private static CollectionError ToError(string scope, Exception exception) =>
+        new(scope, exception.GetType().FullName ?? exception.GetType().Name, exception.Message);
+}
