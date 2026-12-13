@@ -45,6 +45,22 @@ public sealed class SignedEvidenceManifestTests
     }
 
     [TestMethod]
+    public void Verifies_expected_provenance_through_verifier_controlled_key_registry()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(key);
+        var registry = CreateRegistry("test-key", key);
+
+        Assert.IsTrue(manifest.VerifyForExpectedProvenance(
+            Artifact, registry, "owner/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40)));
+
+        Assert.IsFalse(manifest.VerifyForExpectedProvenance(
+            Artifact, registry, "attacker/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40)));
+    }
+
+    [TestMethod]
     public void Rejects_artifact_byte_tampering()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
