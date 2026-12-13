@@ -1,6 +1,6 @@
 # P0-01 原生路由 API 研究记录
 
-**状态：** 官方 API 契约已核对；x64 Windows SDK ABI 已实测；C# Marshal 布局合同测试已在 Windows/Linux CI 通过；尚未实现路由采集。  
+**状态：** 官方 API 契约与 x64 ABI 已核实；C# Marshal 布局合同测试通过；只读路由/接口 metric 首轮实现已通过 Windows runner 真实采集验证。  
 **范围：** 只读枚举 IPv4/IPv6 路由和接口 metric，不调用任何系统网络写入 API。
 
 ## 1. 已核实的 API 契约
@@ -167,3 +167,36 @@ MIB_IPINTERFACE_ROW.ZoneIndices 实测长度为 16 个 ULONG（64 字节）。
 ### 4.6 当前结论
 
 ABI Probe 和 C# Marshal 布局合同测试的首轮验证已通过，可以进入只读原生 API wrapper 阶段。仍需遵守：API 返回成功且指针非空才解析；每个成功分配的表缓冲区必须在 try/finally 或 SafeHandle 生命周期中恰好释放一次；错误、空表、未实现、平台不支持分别表达；不调用任何路由/DNS/接口写入 API。当前尚未实现 GetIpForwardTable2 / GetIpInterfaceTable 路由采集，也没有 Windows 10/11 桌面实机证据。
+
+
+## 5. P0-02 首轮只读采集实现与真实验证
+
+### 5.1 实现内容
+
+- NativeNetworkDataCollector 调用 GetIpForwardTable2(AF_UNSPEC) 采集 IPv4/IPv6 路由表。
+- 分别调用 GetIpInterfaceTable(AF_INET) 和 GetIpInterfaceTable(AF_INET6) 采集接口 metric。
+- SafeMibTableHandle 使用 FreeMibTable 管理 API 分配的缓冲区；解析异常、返回错误和正常返回均由 SafeHandle 生命周期负责释放。
+- 按地址族、InterfaceLuid、InterfaceIndex 关联路由和接口 metric；保留 route metric offset、interface metric，并计算 combined metric。
+- route metric offset 为 ULONG_MAX（未使用）或接口 metric 缺失时，combined metric 保持 null，不伪造数值。
+- IPv4/IPv6 sockaddr 解析为标准 IP 地址文本；覆盖目的前缀、下一跳、地址族、前缀长度等数据。
+- coverage 分别报告 ipv4-ipv6-routes、ipv4-interface-metrics、ipv6-interface-metrics；区分 collected、empty、partial、error、unsupported。
+- 当前原生布局仅允许 x64；非 x64 明确报告 unsupported，不使用未经验证的 ABI。
+- 所有调用均为只读；没有调用 Create/Set/Delete route API，也没有修改 DNS、接口配置或系统路由。
+
+### 5.2 自动化测试与真实 Windows runner 证据
+
+- 新增 NativeNetworkDataCollectorTests，验证 IPv4/IPv6 sockaddr 字节序、非法地址族拒绝、combined metric 计算和未知值语义。
+- Run #28（49065627815）：Windows/Linux Build/Test 成功；Windows 原生路由和接口 metric smoke test 成功。Windows snapshot SHA-256：56BD6F4D597AA218C4A5C75C10009DBFCBD0D36B0EF7B86FA29EF1ECD3E21EFF。
+- Run #29（49065765606）：Windows runner 实际采集 IPv4 路由 18 条、IPv6 路由 8 条；IPv4 interface metric 3 条、IPv6 interface metric 3 条；全部 coverage 为 collected。snapshot SHA-256：262047FCEACFE2A453025ECB846038FBE2BD3963277DD7BBE6659FA16D625760。
+- Run #30（49065922242）：Windows Build 0 warnings/0 errors；Test 9 passed/1 skipped；Linux Test 10 passed/0 failed；Windows smoke test 对 26 条路由逐条检查目的地址/下一跳/前缀、接口 metric 关联和 combined metric，26/26 均通过。snapshot SHA-256：06AE991138E94CD05F07B1F91D15B7CD5D6D6AD8AE3307D9A1826036FFA1FF85。
+- Run #28：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065627815
+- Run #29：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065765606
+- Run #30：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49065922242
+
+### 5.3 尚未完成的边界
+
+- 当前路由表表示系统路由候选集合，不等于指定目的地址的最终选路；GetBestRoute2 尚未接入。
+- 网络变化通知及其注册/取消/生命周期尚未实现。
+- WFP 只读清单尚未实现。
+- 当前 Windows 验证环境是 GitHub Actions Windows Server 2025 x64 runner，不是 Windows 10/11 桌面实机。
+- 因此 P0 尚未完成，更不能宣布产品验收完成。
