@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：czp3200-code/Windows-TUN-Controller
 分支：main
-本次账本更新前 HEAD：e2492cbfeedab07f277e60bd54daa38e47f5b4aa（账本提交后以 main 最新 HEAD 为准）
+本次账本更新前 HEAD：21274ff5f0d2f676e80cf90abb5cd516c2bd7fb9（账本提交后以 main 最新 HEAD 为准）
 
 ## 1. 产品边界（不可越过）
 
@@ -114,6 +114,7 @@ Run 链接：
 - Run 49067700720 首轮测试失败：实际 4 次初始回调，旧断言错误期待 2 次。按真实 API 行为修正计数和断言，没有忽略回调。
 - Run 49067944732：Windows Build 成功；Windows Test 14 passed/1 skipped/0 failed；Linux Test 13 passed/2 skipped/0 failed；4 次初始确认全部收到（route 2、interface 2）；CallbackErrorCount=0；CancelMibChangeNotify2(route)=0、CancelMibChangeNotify2(interface)=0；同轮只读采集/GetBestRoute2 smoke test 成功。snapshot SHA-256 905CF43340460BF0A3DAE9596A3B5DD3343A9089B0DD6D42C68F4A7BB294E9A2。
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49067944732
+- Run 49069682471：新增 3 轮 repeated registration/cancellation（含 GC 强制回收）和 4 路 concurrent Stop 测试；Windows Test 21 passed/1 skipped，Linux Test 18 passed/4 skipped；Build 与 Windows smoke 成功。并发 Stop 均 IsStopped，只有一个调用执行 native cancel。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069682471。
 - 详细设计和证据：docs/P0-04-NETWORK-CHANGE-NOTIFICATIONS.md
 
 
@@ -136,7 +137,7 @@ Run 链接：
 ## 8. 当前未完成项
 
 - GetBestRoute2 已有按接口约束实现；查询结果不是全系统唯一选路。loopback 目标在非 loopback 接口上返回 ERROR_INVALID_PARAMETER (87)，但外部目标 8.8.8.8 在真实 default-route interface index 14 上成功；不能把 87 直接解释为 no-route，仍需覆盖更多目标/接口组合。
-- NetworkChangeMonitor 已接入 watch 模式和快照差异；有界 watch 启停已通过 CI。route 计时字段误报已修复；真实 route/interface change event 尚未在自然网络变化或第三方 VPN/TUN 启停中验证。
+- NetworkChangeMonitor 已接入 watch 模式和快照差异；有界 watch、重复注册/取消、并发 Stop 和 GC 生命周期已通过 Windows runner。route 计时字段误报已修复；真实 route/interface change event 尚未在自然网络变化或第三方 VPN/TUN 启停中验证。
 - WFP 只读枚举。
 - 长期 watch 稳定性、突发/重复通知压力测试和真实网络事件证据；当前 diff 只报告事实差异，不做冲突语义判断。
 - Windows 10/11 桌面实机测试；GitHub runner 是 Windows Server 2025，不能冒充桌面验收。
