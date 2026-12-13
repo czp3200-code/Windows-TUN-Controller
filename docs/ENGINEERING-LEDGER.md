@@ -108,8 +108,10 @@ Run 链接：
 - Microsoft API：NotifyRouteChange2、NotifyIpInterfaceChange、CancelMibChangeNotify2。
 - 新增 NetworkChangeMonitor：静态强引用 callback delegates；GCHandle 提供 CallerContext 不透明标识，静态 ConcurrentDictionary 管理 callback context 映射；route/interface callback 只复制必要字段并写入 ConcurrentQueue；不释放 OS-owned Row。
 - interface callback 只读取 Family、InterfaceLuid、InterfaceIndex，避免假定回调 Row 的其余字段完整。
-- Stop 先设置 stopping，再从 callback 外部调用 CancelMibChangeNotify2；回调不获取生命周期锁、不调用取消函数。两项取消成功后才释放 GCHandle 和等待事件对象；取消失败保留句柄与上下文以便重试。
-- 迟到回调加固（提交 60c9fba）：成功取消两项通知后，先从 ConcurrentDictionary 移除 CallerContext，再释放 GCHandle；回调若已解析上下文则持有局部强引用，晚到回调无法取得已释放上下文。新增 Windows 测试直接调用 route/interface callback trampoline，验证 Stop 后两者均被忽略；该注入测试不是实际网络变化事件。
+- Stop 不在取消开始前关闭 callback admission；取消期间仍允许通知入队。两项取消成功后，在注册表锁内移除 CallerContext 并停止新 lease，再在锁外等待所有活动 callback lease 退出，最后释放 GCHandle 和等待事件对象；取消失败保留句柄、注册表项与上下文以便重试。
+- Callback lease 加固（提交 60c9fba 至 26e3828）：ResolveContext 在注册表锁内原子查找上下文并取得一个活动 lease；route/interface callback 在 finally 中各释放一次。Stop 取消期间继续接收回调，成功取消后移除映射、关闭新 lease，再在锁外等待活动 lease 归零后释放资源。迟到回调无法取得已释放上下文。
+- 修复 interface callback 曾重复取得 lease、但只释放一次的问题；这会使 Stop 永久等待。新增 callback trampoline 测试覆盖 route/interface 两类入口、lease 平衡、活动 lease drain 和 Stop 后迟到回调忽略；测试注入不冒充真实网络变化。
+- Run #49077969761（提交 9feaa1c）：Windows Build 0 warnings/0 errors，Test 26 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/6 skipped/0 failed。Windows ABI probe 成功；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 成功、IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅 baseline。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49077969761。
 - Run 49076902608（提交 9014d88）：Windows Build 0 warnings/0 errors，Test 26 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/6 skipped/0 failed。新增迟到 route/interface callback 测试通过；ABI probe 成功；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 成功、IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 只有 baseline。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076902608。
 - AF_UNSPEC 初始通知真实行为：route 注册收到 IPv4/IPv6 各一次，interface 注册也各一次，总计 4 次 MibInitialNotification（值 3）；初始回调不代表网络发生变化。
 - Run 49067700720 首轮测试失败：实际 4 次初始回调，旧断言错误期待 2 次。按真实 API 行为修正计数和断言，没有忽略回调。
