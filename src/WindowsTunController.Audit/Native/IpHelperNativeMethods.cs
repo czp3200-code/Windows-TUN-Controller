@@ -25,6 +25,38 @@ internal static class IpHelperNativeMethods
         out NativeMibIpForwardRow2 bestRoute,
         out NativeSockaddrInet bestSourceAddress);
 
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    internal delegate void IpForwardChangeCallback(
+        IntPtr callerContext,
+        IntPtr row,
+        int notificationType);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    internal delegate void IpInterfaceChangeCallback(
+        IntPtr callerContext,
+        IntPtr row,
+        int notificationType);
+
+    [DllImport("iphlpapi.dll", ExactSpelling = true)]
+    internal static extern uint NotifyRouteChange2(
+        ushort family,
+        IpForwardChangeCallback callback,
+        IntPtr callerContext,
+        [MarshalAs(UnmanagedType.U1)] bool initialNotification,
+        out IntPtr notificationHandle);
+
+    [DllImport("iphlpapi.dll", ExactSpelling = true)]
+    internal static extern uint NotifyIpInterfaceChange(
+        ushort family,
+        IpInterfaceChangeCallback callback,
+        IntPtr callerContext,
+        [MarshalAs(UnmanagedType.U1)] bool initialNotification,
+        out IntPtr notificationHandle);
+
+    [DllImport("iphlpapi.dll", ExactSpelling = true)]
+    internal static extern uint CancelMibChangeNotify2(IntPtr notificationHandle);
+
     [DllImport("iphlpapi.dll", ExactSpelling = true)]
     internal static extern void FreeMibTable(IntPtr memory);
 }
