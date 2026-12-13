@@ -120,7 +120,8 @@ public sealed class SignedEvidenceManifestTests
             status = "completed",
             conclusion = "success",
             head_sha = new string('a', 40),
-            repository = new { id = 12345L, full_name = "owner/repo" }
+            repository = new { id = 12345L, full_name = "owner/repo" },
+            head_repository = new { id = 12345L }
         });
         var jobJson = JsonSerializer.Serialize(new
         {
@@ -128,7 +129,8 @@ public sealed class SignedEvidenceManifestTests
             run_attempt = 1,
             name = "build-and-test / windows-latest",
             status = "completed",
-            conclusion = "success"
+            conclusion = "success",
+            labels = new[] { "windows-2025" }
         });
         var artifactJson = JsonSerializer.Serialize(new
         {
@@ -140,6 +142,7 @@ public sealed class SignedEvidenceManifestTests
             {
                 id = 9001L,
                 repository_id = 12345L,
+                head_repository_id = 12345L,
                 head_sha = new string('a', 40)
             }
         });
@@ -162,7 +165,23 @@ public sealed class SignedEvidenceManifestTests
 
         Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
             Artifact, archive, runJson, jobJson,
-            runJson.Replace("owner/repo", "attacker/repo", StringComparison.Ordinal),
+            artifactJson, manifest, registry, "owner/repo", 12345, 451889513,
+            ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
+
+        Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
+            Artifact, archive, runJson.Replace("owner/repo", "attacker/repo", StringComparison.Ordinal),
+            jobJson, artifactJson, manifest, registry, "owner/repo", 12345, 451889513,
+            ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
+
+        Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
+            Artifact, archive, runJson,
+            jobJson.Replace("windows-2025", "ubuntu-latest", StringComparison.Ordinal),
+            artifactJson, manifest, registry, "owner/repo", 12345, 451889513,
+            ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
+
+        Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
+            Artifact, archive, runJson, jobJson,
+            artifactJson.Replace("\"head_repository_id\":12345", "\"head_repository_id\":54321", StringComparison.Ordinal),
             manifest, registry, "owner/repo", 12345, 451889513,
             ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
 
