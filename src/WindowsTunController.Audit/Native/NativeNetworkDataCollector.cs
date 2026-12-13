@@ -295,6 +295,40 @@ internal sealed class NativeNetworkDataCollector
         }
     }
 
+    internal static NativeSockaddrInet ToSockaddrInet(IPAddress address)
+    {
+        var bytes = address.GetAddressBytes();
+        if (address.AddressFamily == AddressFamily.InterNetwork && bytes.Length == 4)
+        {
+            return new NativeSockaddrInet
+            {
+                Family = IpHelperNativeMethods.AddressFamilyIpv4,
+                AddressOrFlowInfo = BinaryPrimitives.ReadUInt32LittleEndian(bytes)
+            };
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetworkV6 && bytes.Length == 16)
+        {
+            var scopeId = address.ScopeId;
+            if (scopeId < 0 || scopeId > uint.MaxValue)
+            {
+                throw new ArgumentOutOfRangeException(nameof(address), "IPv6 scope ID does not fit the Windows SOCKADDR_INET field.");
+            }
+
+            return new NativeSockaddrInet
+            {
+                Family = IpHelperNativeMethods.AddressFamilyIpv6,
+                AddressPart0 = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(0, 4)),
+                AddressPart1 = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4, 4)),
+                AddressPart2 = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8, 4)),
+                AddressPart3 = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(12, 4)),
+                ScopeId = (uint)scopeId
+            };
+        }
+
+        throw new ArgumentException("Only IPv4 and IPv6 destination addresses are supported.", nameof(address));
+    }
+
     internal static ulong? ComputeCombinedMetric(uint routeMetricOffset, uint? interfaceMetric) =>
         routeMetricOffset == uint.MaxValue || interfaceMetric is null
             ? null
