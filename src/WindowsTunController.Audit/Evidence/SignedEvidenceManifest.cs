@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -43,7 +42,7 @@ public sealed record SignedEvidenceManifest(
         ECDsa signingKey)
     {
         ArgumentNullException.ThrowIfNull(signingKey);
-        if (signingKey.KeySize != 256)
+        if (!IsNistP256(signingKey))
         {
             throw new ArgumentException("Evidence signing requires a 256-bit ECDSA key.", nameof(signingKey));
         }
@@ -87,7 +86,7 @@ public sealed record SignedEvidenceManifest(
     public bool Verify(ReadOnlySpan<byte> artifact, ECDsa trustedPublicKey)
     {
         ArgumentNullException.ThrowIfNull(trustedPublicKey);
-        if (trustedPublicKey.KeySize != 256)
+        if (!IsNistP256(trustedPublicKey))
         {
             return false;
         }
@@ -162,6 +161,20 @@ public sealed record SignedEvidenceManifest(
         var bytes = Encoding.UTF8.GetBytes(value);
         writer.Write(bytes.Length);
         writer.Write(bytes);
+    }
+
+    private static bool IsNistP256(ECDsa key)
+    {
+        try
+        {
+            const string nistP256Oid = "1.2.840.10045.3.1.7";
+            var parameters = key.ExportParameters(includePrivateParameters: false);
+            return key.KeySize == 256 && parameters.Curve.Oid.Value == nistP256Oid;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
     }
 
     private static bool IsCommitSha(string value) =>
