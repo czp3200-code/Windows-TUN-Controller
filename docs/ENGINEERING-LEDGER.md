@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：`czp3200-code/Windows-TUN-Controller`
 当前分支：`main`
-当前 HEAD：`7d2f59c0e7ac368df4b485d5c85182239ed4d5a6`
+当前 HEAD：`e5752c046648bc584d510769e049db970f479659`（账本更新提交前；后续以 main 实际 HEAD 为准）
 
 ## 产品边界（不可越过）
 
@@ -27,10 +27,17 @@
 
 - Run #1，HEAD `bf86e13`：失败。Linux 构建报告 CA1416，原因是调用 Windows-only 的 `IPv4InterfaceProperties.IsDhcpEnabled` 未声明平台边界。
 - Run #2，HEAD `ff3b09d`：仍失败。修复注解时漏加 `System.Runtime.Versioning` 命名空间，构建报告 CS0246。
-- 当前修复提交：`7d2f59c`，已补上命名空间。
-- Run #3，HEAD `7d2f59c`：Linux job 已真实通过 Restore、Build、Test；Windows job截至本账本生成时仍在 Restore，Windows 编译、测试和只读采集 smoke test 尚无结论。
+- 当前修复提交：`7d2f59c`，已补上 `System.Runtime.Versioning` 命名空间。
+- Run #3，HEAD `7d2f59c`：Windows job 和 Linux job 均成功。
+  - Windows runner：GitHub Actions `windows-2025`（Windows Server 2025 镜像），不是 Windows 10/11 桌面系统。
+  - Windows Build：成功，0 warnings、0 errors。
+  - Windows Test：Passed 1、Failed 0、Skipped 1（非 Windows 专用 guard 测试按预期跳过）。
+  - Windows 只读采集 smoke test：成功生成 JSON，验证 schemaVersion=1 且 network-adapters 能力状态为 collected。
+  - 快照 SHA-256：`DF46FC8634024F4F4D8F4E79C0437969AAB97119EDF1F2FA5EFB577368863C34`。快照保存在 GitHub runner 临时目录，没有作为仓库 artifact 保存。
+  - Linux Build/Test：成功；Windows smoke test 按条件跳过。
+- Run #1、#2 的失败原因已由后续提交修复；保留失败记录以体现真实修复过程。
 
-CI 地址：
+CI 地址（Run #3）：
 https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49064158874
 
 当前执行环境没有安装 .NET SDK（`dotnet: command not found`），因此本地未执行 dotnet build/test。不得把 GitHub Linux 通过写成 Windows 通过。
@@ -47,7 +54,7 @@ https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49064158874
 
 ## 下一轮唯一接续任务
 
-先核对 Run #3 的 Windows job，保存完整日志与结论；若失败，依据真实日志修复并重跑。若通过，检查 Windows smoke test 生成的快照字段与 SHA-256 输出。之后才进入原生路由 API 的 SDK 结构布局研究和实现。
+P0-01 下一步：Windows 10/11 桌面实机验收；扩展审计快照以采集 IPv4/IPv6 路由、接口 metric 和真实选路。进入原生路由 API 前，必须基于 Windows SDK 头文件验证结构布局、对齐、行步长和 FreeMibTable 生命周期。
 
 ## 协作规则
 
