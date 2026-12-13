@@ -127,6 +127,8 @@ Run 链接：
 - Run #49084835085（提交 afe83cf）：Windows Build 0 warnings/0 errors，Test 34 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/14 skipped/0 failed。Windows ABI probe 成功；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 查询成功、callback errors=0。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49084835085。
 - 新增原生通知类型边界验证：MIB notification type 负值或大于 MibInitialNotification(3) 被拒绝并计数，不进入事件队列。
 - Run #49085278373（提交 4a7f601）：Windows Build 0 warnings/0 errors，Test 35 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/15 skipped/0 failed。Windows ABI probe 成功；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 查询成功、callback errors=0。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49085278373。
+- Microsoft 文档确认 MibInitialNotification 的 Row 为 NULL；初始确认无法按地址族识别。将单一全局初始通知计数器改为 route/interface 两个独立计数器，并添加重复 route callback 不得满足 interface 注册的回归测试。Windows 集成测试还断言初始通知不产生虚构网络事实。
+- Run #49085712861（提交 32b652d）：Windows Build 0 warnings/0 errors，Test 36 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 22 passed/15 skipped/0 failed。Windows 两项注册各收到两个 AF_UNSPEC 初始确认；ABI probe 成功；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 查询成功、callback errors=0。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49085712861。
 - Run 49080288790 的初次测试错误期待 interface 未知 family 也计为 callback error；复核确认实现有意保留 unknown:0 事件并继续记录身份字段，修正测试期望后 Run 49080510635 通过。
 - 历史 CI 诊断：提交 9ff8d49 至 5883819 期间的 runs 49077234776、49077247977、49077521827、49077544763、49077592404、49077716289 均停留在 Test/in_progress，未计为通过。源码复审确认 interface callback 在 ResolveContext 已取得 lease 后重复 TryEnterCallback，造成 Stop 永久等待；提交 26e3828 修复，Run 49077928816 和含 route/interface callback lease 平衡回归测试的 Run 49077969761 均成功。
 - Run 49076902608（提交 9014d88）：Windows Build 0 warnings/0 errors，Test 26 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/6 skipped/0 failed。新增迟到 route/interface callback 测试通过；ABI probe 成功；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 成功、IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 只有 baseline。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076902608。
@@ -182,7 +184,7 @@ Run 链接：
 
 ## 9. 下一项唯一接续任务
 
-P0-06：优先验证真实 route/interface change event 的处理准确性。已通过 Windows 120 秒只读 watch soak（仅 baseline，无变化信号）；callback lease 平衡、Stop drain 竞态、IPv4/IPv6 callback row projection、非法 route row 计数、unknown interface family 分类，以及 128 个注入 callback 与 4 个并发 Stop 的压力测试均已覆盖。以上注入测试不等于真实 OS 通知风暴；仍未证明自然网络变化或第三方 VPN/TUN 启停会产生正确信号和差异。后续重点转向真实事件证据与更长 soak；不得主动修改系统网络状态来制造测试事件，不得把初始通知当成实际变化，也不得宣称 Windows 10/11 桌面验收完成。
+P0-06：优先验证真实 route/interface change event 的处理准确性。已通过 Windows 120 秒只读 watch soak（仅 baseline，无变化信号）；callback lease 平衡、Stop drain 竞态、IPv4/IPv6 callback row projection、畸形 row 与通知类型拒绝、unknown interface family 分类、初始确认按 route/interface 独立计数，以及 128 个注入 callback 与 4 个并发 Stop 的压力测试均已覆盖。以上注入测试不等于真实 OS 通知风暴；仍未证明自然网络变化或第三方 VPN/TUN 启停会产生正确信号和差异。后续重点转向真实事件证据与更长 soak；不得主动修改系统网络状态来制造测试事件，不得把初始通知当成实际变化，也不得宣称 Windows 10/11 桌面验收完成。
 
 ## 10. 协作规则
 
