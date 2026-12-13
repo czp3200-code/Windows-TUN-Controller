@@ -1,6 +1,7 @@
 using System.Net.NetworkInformation;
 using System.Runtime.Versioning;
 using WindowsTunController.Audit.Models;
+using WindowsTunController.Audit.Native;
 
 namespace WindowsTunController.Audit;
 
