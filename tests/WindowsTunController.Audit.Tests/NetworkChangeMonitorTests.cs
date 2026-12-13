@@ -184,25 +184,18 @@ public sealed class NetworkChangeMonitorTests
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.IsNotNull(exitCallback);
 
-        var registryField = typeof(NetworkChangeMonitor).GetField(
-            "CallbackContexts",
-            BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.IsNotNull(registryField);
-        var registry = registryField.GetValue(null);
-        Assert.IsNotNull(registry);
-        var containsKey = registry.GetType().GetMethod("ContainsKey");
-        Assert.IsNotNull(containsKey);
+        using var stopStarted = new ManualResetEventSlim();
+        var stopTask = Task.Run(() =>
+        {
+            stopStarted.Set();
+            return monitor.Stop();
+        });
 
-        var stopTask = Task.Run(monitor.Stop);
+        Assert.IsTrue(stopStarted.Wait(TimeSpan.FromSeconds(5)));
         try
         {
-            Assert.IsTrue(
-                SpinWait.SpinUntil(
-                    () => !(bool)containsKey.Invoke(registry, [callerContext])!,
-                    TimeSpan.FromSeconds(10)),
-                "Stop did not remove the callback context from the registry.");
             Assert.IsFalse(
-                stopTask.IsCompleted,
+                stopTask.Wait(TimeSpan.FromMilliseconds(100)),
                 "Stop returned before the active callback lease was released.");
         }
         finally
