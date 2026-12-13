@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：czp3200-code/Windows-TUN-Controller
 分支：main
-本次账本更新前 HEAD：2824ac09cabc1c87e6b8da4e5d10b47182d60ed5（账本提交后以 main 最新 HEAD 为准）
+本次账本更新前 HEAD：b177dae57808839cf90be4794b9bc4355ad52263（账本提交后以 main 最新 HEAD 为准）
 
 ## 1. 产品边界（不可越过）
 
@@ -102,20 +102,33 @@ Run 链接：
 - Run #58：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49067258508
 - ERROR_INVALID_PARAMETER (87) 在非 loopback 接口上的根因仍未解决；不宣称所有接口查询均通过。
 
-## 6. 当前未完成项
+
+## 6. P0-04 网络变化通知注册与取消生命周期
+
+- Microsoft API：NotifyRouteChange2、NotifyIpInterfaceChange、CancelMibChangeNotify2。
+- 新增 NetworkChangeMonitor：静态强引用 callback delegates；GCHandle 保持 CallerContext；route/interface callback 只复制必要字段并写入 ConcurrentQueue；不释放 OS-owned Row。
+- interface callback 只读取 Family、InterfaceLuid、InterfaceIndex，避免假定回调 Row 的其余字段完整。
+- Stop 先设置 stopping，再从 callback 外部调用 CancelMibChangeNotify2；回调不获取生命周期锁、不调用取消函数。两项取消成功后才释放 GCHandle 和等待事件对象；取消失败保留句柄与上下文以便重试。
+- AF_UNSPEC 初始通知真实行为：route 注册收到 IPv4/IPv6 各一次，interface 注册也各一次，总计 4 次 MibInitialNotification（值 3）；初始回调不代表网络发生变化。
+- Run 49067700720 首轮测试失败：实际 4 次初始回调，旧断言错误期待 2 次。按真实 API 行为修正计数和断言，没有忽略回调。
+- Run 49067944732：Windows Build 成功；Windows Test 14 passed/1 skipped/0 failed；Linux Test 13 passed/2 skipped/0 failed；4 次初始确认全部收到（route 2、interface 2）；CallbackErrorCount=0；CancelMibChangeNotify2(route)=0、CancelMibChangeNotify2(interface)=0；同轮只读采集/GetBestRoute2 smoke test 成功。snapshot SHA-256 905CF43340460BF0A3DAE9596A3B5DD3343A9089B0DD6D42C68F4A7BB294E9A2。
+- CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49067944732
+- 详细设计和证据：docs/P0-04-NETWORK-CHANGE-NOTIFICATIONS.md
+
+## 7. 当前未完成项
 
 - GetBestRoute2 已有首轮按接口约束实现；查询结果不是全系统唯一选路。部分非 loopback 接口查询仍返回 ERROR_INVALID_PARAMETER (87)，根因未明。
-- 网络变化通知：注册、取消、并发、生命周期、重复通知和关闭竞态。
+- NetworkChangeMonitor 已完成首轮注册/取消和初始回调验证，但尚未接入持续 watch 模式、事件去重/合并、快照重采集和前后差异流水线；真实 route/interface change event 尚未在自然网络变化中验证。
 - WFP 只读枚举。
 - 快照前后差异、稳定身份关联和长期审计。
 - Windows 10/11 桌面实机测试；GitHub runner 是 Windows Server 2025，不能冒充桌面验收。
 - 更广的真实测试矩阵：无 VPN、单/双 VPN、强制退出、服务崩溃、虚拟网卡消失、网络切换、DHCP、休眠恢复、IPv4/IPv6、DNS 变化、第三方升级/卸载。
 - P0 全部验收前不进入 P1 冲突检测，更不进入主动保护写操作。
 
-## 7. 下一项唯一接续任务
+## 8. 下一项唯一接续任务
 
-P0-04：研究并实现只读网络变化通知，优先 NotifyRouteChange2 与 NotifyIpInterfaceChange，明确注册/取消语义、回调线程、并发关闭竞态、句柄生命周期及 CancelMibChangeNotify2 释放；增加真实 Windows smoke test 和重复注册/取消测试。仍不修改系统网络状态。
+P0-05：把已验证的 NetworkChangeMonitor 接入只读 watch 工作流：提供可取消的持续监听模式；将 route/interface 回调事件合并为轻量变更信号；在回调之外重新采集快照并生成前后差异；处理重复通知、突发事件、停止/取消和重启竞态。不要在回调内执行重采集或系统写操作；不修改系统网络状态。
 
-## 8. 协作规则
+## 9. 协作规则
 
 证据优先；计划不算交付；不虚报测试、CI 或 Windows 实机验收；不修改无关模块；发现问题如实登记；先观察后干预；不确认所有权与授权不得写系统状态。每轮争取完成 1～2 项真实工程任务，未完成事项必须保留并由下一轮接续。
