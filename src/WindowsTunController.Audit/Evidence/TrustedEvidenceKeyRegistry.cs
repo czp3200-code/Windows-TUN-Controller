@@ -12,17 +12,29 @@ public interface ITrustedEvidenceKeyResolver
 }
 
 /// <summary>
+/// Optional verifier-controlled lifecycle metadata for trusted evidence keys.
+/// Revocation is a hard deny: without an independently trusted timestamp and
+/// historical policy, a pre-revocation signature is not grandfathered in.
+/// </summary>
+public interface ITrustedEvidenceKeyStatusResolver
+{
+    bool IsRevoked(string keyId);
+}
+
+/// <summary>
 /// Immutable in-memory registry of pinned public keys. The registry configuration itself
 /// must be provisioned and protected independently of the evidence producer and artifact.
 /// </summary>
-public sealed class TrustedEvidenceKeyRegistry : ITrustedEvidenceKeyResolver
+public sealed class TrustedEvidenceKeyRegistry : ITrustedEvidenceKeyResolver, ITrustedEvidenceKeyStatusResolver
 {
     private readonly IReadOnlyDictionary<string, byte[]> _subjectPublicKeys;
+    private readonly IReadOnlySet<string> _revokedKeyIds;
 
     public TrustedEvidenceKeyRegistry(IEnumerable<TrustedEvidencePublicKey> keys)
     {
         ArgumentNullException.ThrowIfNull(keys);
         var registry = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var revokedKeyIds = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var entry in keys)
         {
@@ -74,19 +86,41 @@ public sealed class TrustedEvidenceKeyRegistry : ITrustedEvidenceKeyResolver
                 throw new ArgumentException($"Public key '{entry.KeyId}' is invalid.", nameof(keys), exception);
             }
 
+            if (entry.Revoked && entry.RevokedAtUtc is null)
+            {
+                throw new ArgumentException($"Revoked key '{entry.KeyId}' must retain its revocation timestamp.", nameof(keys));
+            }
+
+            if (!entry.Revoked && entry.RevokedAtUtc is not null)
+            {
+                throw new ArgumentException($"Active key '{entry.KeyId}' must not have a revocation timestamp.", nameof(keys));
+            }
+
             if (!registry.TryAdd(entry.KeyId, encoded))
             {
                 throw new ArgumentException($"Duplicate trusted key identifier '{entry.KeyId}'.", nameof(keys));
             }
+
+            if (entry.Revoked)
+            {
+                revokedKeyIds.Add(entry.KeyId);
+            }
         }
 
         _subjectPublicKeys = registry;
+        _revokedKeyIds = revokedKeyIds;
+    }
+
+    public bool IsRevoked(string keyId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
+        return _revokedKeyIds.Contains(keyId);
     }
 
     public ECDsa? ResolvePublicKey(string keyId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
-        if (!_subjectPublicKeys.TryGetValue(keyId, out var encoded))
+        if (IsRevoked(keyId) || !_subjectPublicKeys.TryGetValue(keyId, out var encoded))
         {
             return null;
         }
@@ -121,4 +155,6 @@ public sealed class TrustedEvidenceKeyRegistry : ITrustedEvidenceKeyResolver
 public sealed record TrustedEvidencePublicKey(
     string KeyId,
     string SubjectPublicKeyInfoBase64,
-    string Sha256Fingerprint);
+    string Sha256Fingerprint,
+    bool Revoked = false,
+    DateTimeOffset? RevokedAtUtc = null);
