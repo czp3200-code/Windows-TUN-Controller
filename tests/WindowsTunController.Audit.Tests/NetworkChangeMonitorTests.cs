@@ -361,6 +361,63 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
+    public void Concurrent_route_and_interface_callback_burst_races_safely_with_stop()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+        var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnRouteChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        var interfaceCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnInterfaceChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(routeCallback);
+        Assert.IsNotNull(interfaceCallback);
+
+        routeCallback.Invoke(null, [callerContext, IntPtr.Zero, 2]);
+        interfaceCallback.Invoke(null, [callerContext, IntPtr.Zero, 2]);
+        Assert.AreEqual(2, monitor.DrainEvents().Count);
+
+        using var startGate = new ManualResetEventSlim(false);
+        var callbackTasks = Enumerable.Range(0, 128)
+            .Select(index => Task.Run(() =>
+            {
+                startGate.Wait();
+                var callback = index % 2 == 0 ? routeCallback : interfaceCallback;
+                callback.Invoke(null, [callerContext, IntPtr.Zero, 2]);
+            }))
+            .ToArray();
+        var stopTasks = Enumerable.Range(0, 4)
+            .Select(_ => Task.Run(() =>
+            {
+                startGate.Wait();
+                return monitor.Stop();
+            }))
+            .ToArray();
+
+        startGate.Set();
+        Task.WaitAll(callbackTasks.Cast<Task>().Concat(stopTasks).ToArray());
+
+        var stopResults = stopTasks.Select(task => task.Result).ToArray();
+        Assert.IsTrue(stopResults.All(result => result.IsStopped));
+        Assert.AreEqual(
+            1,
+            stopResults.Count(result => result.RouteCancelStatus == 0 && result.InterfaceCancelStatus == 0));
+        Assert.AreEqual(0, monitor.CallbackErrorCount);
+
+        var racedEvents = monitor.DrainEvents();
+        Assert.IsTrue(racedEvents.Count <= 128);
+        Assert.IsTrue(racedEvents.All(item => item.Source is "route" or "interface"));
+        Assert.IsTrue(racedEvents.All(item => item.NotificationType == 2));
+    }
+
+    [TestMethod]
     public void Invalid_route_row_is_counted_and_unknown_interface_family_is_preserved()
     {
         if (!OperatingSystem.IsWindows())
