@@ -184,6 +184,44 @@ public sealed record SignedEvidenceManifest(
     }
 
     /// <summary>
+    /// Verifies the manifest against independently obtained GitHub Actions run and
+    /// artifact metadata. The caller must obtain these expected values from trusted
+    /// GitHub API responses; values copied from the manifest are not independent evidence.
+    /// </summary>
+    public bool VerifyForExpectedRun(
+        ReadOnlySpan<byte> artifact,
+        ITrustedEvidenceKeyResolver trustedKeys,
+        string expectedRepository,
+        string expectedCommitSha,
+        string expectedWorkflowPath,
+        string expectedWorkflowRevision,
+        long expectedRunId,
+        int expectedRunAttempt,
+        string expectedJobIdentity,
+        string expectedArtifactName)
+    {
+        ArgumentNullException.ThrowIfNull(trustedKeys);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedRepository);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedCommitSha);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedWorkflowPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedWorkflowRevision);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedJobIdentity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedArtifactName);
+        if (expectedRunId <= 0 || expectedRunAttempt <= 0)
+        {
+            return false;
+        }
+
+        return RunId == expectedRunId &&
+            RunAttempt == expectedRunAttempt &&
+            string.Equals(JobIdentity, expectedJobIdentity, StringComparison.Ordinal) &&
+            string.Equals(ArtifactName, expectedArtifactName, StringComparison.Ordinal) &&
+            VerifyForExpectedProvenance(
+                artifact, trustedKeys, expectedRepository, expectedCommitSha,
+                expectedWorkflowPath, expectedWorkflowRevision);
+    }
+
+    /// <summary>
     /// Verifies using a verifier-controlled key resolver. The manifest's KeyId selects
     /// a pre-trusted key; no public key supplied by the manifest or artifact is trusted.
     /// </summary>
