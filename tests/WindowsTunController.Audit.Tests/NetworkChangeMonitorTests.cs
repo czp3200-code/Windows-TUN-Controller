@@ -155,6 +155,111 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
+    public void Route_callback_projects_native_row_fields_into_event()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+
+        const ulong interfaceLuid = 0x0102030405060708;
+        const uint interfaceIndex = 42;
+        var row = new NativeMibIpForwardRow2
+        {
+            InterfaceLuid = new NativeNetLuid { Value = interfaceLuid },
+            InterfaceIndex = interfaceIndex,
+            DestinationPrefix = new NativeIpAddressPrefix
+            {
+                Prefix = NativeNetworkDataCollector.ToSockaddrInet(
+                    System.Net.IPAddress.Parse("203.0.113.0")),
+                PrefixLength = 24
+            },
+            NextHop = NativeNetworkDataCollector.ToSockaddrInet(
+                System.Net.IPAddress.Parse("192.0.2.1"))
+        };
+
+        var rowPointer = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMibIpForwardRow2>());
+        try
+        {
+            Marshal.StructureToPtr(row, rowPointer, fDeleteOld: false);
+            var callback = typeof(NetworkChangeMonitor).GetMethod(
+                "OnRouteChange",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.IsNotNull(callback);
+            callback.Invoke(null, [callerContext, rowPointer, 2]);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(rowPointer);
+        }
+
+        var change = monitor.DrainEvents().Single();
+        Assert.AreEqual("route", change.Source);
+        Assert.AreEqual(2, change.NotificationType);
+        Assert.IsFalse(change.IsInitialNotification);
+        Assert.AreEqual("ipv4", change.AddressFamily);
+        Assert.AreEqual(interfaceLuid, change.InterfaceLuid);
+        Assert.AreEqual(interfaceIndex, change.InterfaceIndex);
+        Assert.AreEqual("203.0.113.0/24", change.DestinationPrefix);
+        Assert.AreEqual("192.0.2.1", change.NextHop);
+        Assert.AreEqual(0, monitor.CallbackErrorCount);
+
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+
+    [TestMethod]
+    public void Interface_callback_projects_native_identity_fields_into_event()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+
+        const ulong interfaceLuid = 0x0102030405060708;
+        const uint interfaceIndex = 42;
+        var rowPointer = Marshal.AllocHGlobal(24);
+        try
+        {
+            Marshal.WriteInt16(rowPointer, 0, IpHelperNativeMethods.AddressFamilyIpv4);
+            Marshal.WriteInt64(rowPointer, 8, unchecked((long)interfaceLuid));
+            Marshal.WriteInt32(rowPointer, 16, unchecked((int)interfaceIndex));
+
+            var callback = typeof(NetworkChangeMonitor).GetMethod(
+                "OnInterfaceChange",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.IsNotNull(callback);
+            callback.Invoke(null, [callerContext, rowPointer, 2]);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(rowPointer);
+        }
+
+        var change = monitor.DrainEvents().Single();
+        Assert.AreEqual("interface", change.Source);
+        Assert.AreEqual(2, change.NotificationType);
+        Assert.IsFalse(change.IsInitialNotification);
+        Assert.AreEqual("ipv4", change.AddressFamily);
+        Assert.AreEqual(interfaceLuid, change.InterfaceLuid);
+        Assert.AreEqual(interfaceIndex, change.InterfaceIndex);
+        Assert.IsNull(change.DestinationPrefix);
+        Assert.IsNull(change.NextHop);
+        Assert.AreEqual(0, monitor.CallbackErrorCount);
+
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+
+    [TestMethod]
     public void Callback_context_drains_active_leases_and_ignores_late_callbacks()
     {
         if (!OperatingSystem.IsWindows())
@@ -259,5 +364,14 @@ public sealed class NetworkChangeMonitorTests
 
         var stop = monitor.Stop();
         Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+    private static IntPtr GetCallerContext(NetworkChangeMonitor monitor)
+    {
+        var handleField = typeof(NetworkChangeMonitor).GetField(
+            "_contextHandle",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(handleField);
+        var handle = (GCHandle)handleField.GetValue(monitor)!;
+        return GCHandle.ToIntPtr(handle);
     }
 }
