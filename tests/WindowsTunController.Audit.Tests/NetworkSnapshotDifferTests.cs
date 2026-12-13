@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using WindowsTunController.Audit.Models;
 
@@ -98,6 +99,13 @@ public sealed class NetworkSnapshotDifferTests
 
         Assert.IsFalse(original.HasChanges);
         Assert.AreEqual(0, original.Differences.Count);
+        var routeDifference = changed.Differences.Single(item => item.Kind == "route" && item.ChangeType == "changed");
+        using var beforePayload = JsonDocument.Parse(routeDifference.BeforeJson!);
+        using var afterPayload = JsonDocument.Parse(routeDifference.AfterJson!);
+        Assert.AreEqual(JsonValueKind.Array, beforePayload.RootElement.ValueKind);
+        Assert.AreEqual(JsonValueKind.Array, afterPayload.RootElement.ValueKind);
+        Assert.AreEqual(2, beforePayload.RootElement.GetArrayLength());
+        Assert.AreEqual(2, afterPayload.RootElement.GetArrayLength());
         Assert.AreEqual(1, changed.Differences.Count(item => item.Kind == "route" && item.ChangeType == "changed"));
     }
 
