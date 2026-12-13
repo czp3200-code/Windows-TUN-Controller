@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;\nusing System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -109,7 +110,7 @@ public sealed class SignedEvidenceManifestTests
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var manifest = CreateManifest(key);
         var registry = CreateRegistry("test-key", key);
-        var archive = Encoding.UTF8.GetBytes("downloaded artifact archive");
+        var archive = CreateArtifactArchive(Artifact);
         var runJson = JsonSerializer.Serialize(new
         {
             id = 9001L,
@@ -148,40 +149,40 @@ public sealed class SignedEvidenceManifestTests
         });
 
         Assert.IsTrue(GitHubActionsEvidenceVerifier.Verify(
-            Artifact, archive, runJson, jobJson, artifactJson, manifest, registry,
+            Artifact, archive, "evidence.json", runJson, jobJson, artifactJson, manifest, registry,
             "owner/repo", 12345, 451889513, ".github/workflows/audit-ci.yml",
             new string('b', 40), "pull_request"));
 
         Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
-            Artifact, archive, runJson.Replace("9001", "9002", StringComparison.Ordinal),
+            Artifact, archive, "evidence.json", runJson.Replace("9001", "9002", StringComparison.Ordinal),
             jobJson, artifactJson, manifest, registry, "owner/repo", 12345, 451889513,
             ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
 
         Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
-            Artifact, archive, runJson, jobJson,
+            Artifact, archive, "evidence.json", runJson, jobJson,
             artifactJson.Replace("\"expired\":false", "\"expired\":true", StringComparison.Ordinal),
             manifest, registry, "owner/repo", 12345, 451889513,
             ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
 
         Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
-            Artifact, archive, runJson.Replace("owner/repo", "attacker/repo", StringComparison.Ordinal),
+            Artifact, archive, "evidence.json", runJson.Replace("owner/repo", "attacker/repo", StringComparison.Ordinal),
             jobJson, artifactJson, manifest, registry, "owner/repo", 12345, 451889513,
             ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
 
         Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
-            Artifact, archive, runJson,
+            Artifact, archive, "evidence.json", runJson,
             jobJson.Replace("windows-2025", "ubuntu-latest", StringComparison.Ordinal),
             artifactJson, manifest, registry, "owner/repo", 12345, 451889513,
             ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
 
         Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
-            Artifact, archive, runJson, jobJson,
+            Artifact, archive, "evidence.json", runJson, jobJson,
             artifactJson.Replace("\"head_repository_id\":12345", "\"head_repository_id\":54321", StringComparison.Ordinal),
             manifest, registry, "owner/repo", 12345, 451889513,
             ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
 
         Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
-            Artifact, Encoding.UTF8.GetBytes("tampered archive"),
+            Artifact, Encoding.UTF8.GetBytes("tampered archive"), "evidence.json",
             runJson, jobJson, artifactJson, manifest, registry,
             "owner/repo", 12345, 451889513, ".github/workflows/audit-ci.yml",
             new string('b', 40), "pull_request"));
@@ -452,6 +453,19 @@ public sealed class SignedEvidenceManifestTests
                     Revoked: false,
                     RevokedAtUtc: DateTimeOffset.Parse("2026-12-13T11:00:00Z"))
             }));
+    }
+
+    private static byte[] CreateArtifactArchive(byte[] evidence)
+    {
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var entry = archive.CreateEntry("evidence.json", CompressionLevel.Optimal);
+            using var entryStream = entry.Open();
+            entryStream.Write(evidence);
+        }
+
+        return stream.ToArray();
     }
 
     private static TrustedEvidenceKeyRegistry CreateRegistry(string keyId, ECDsa key)
