@@ -26,7 +26,7 @@ CancelMibChangeNotify2 不得从同一 NotificationHandle 当前正在执行的�
 - 两项取消均成功后，在注册表锁内移除 CallerContext 并关闭 callback admission；随后释放注册表锁，在锁外等待已取得的 callback leases 全部退出；最后才释放 GCHandle 和等待事件对象。
 - 注册表移除与 callback lease 获取在同一注册表锁下串行化：迟到回调无法取得已移除的上下文；已取得 lease 的回调则必须先退出，Stop 才能释放其使用的同步对象。
 - 注册第二项通知失败时，尝试取消第一项已成功注册的通知；清理失败会作为 AggregateException 暴露。
-- 回调异常被捕获并计数，不允许异常穿越 native callback 边界。
+- 回调异常被捕获并计数，不允许异常穿越 native callback 边界；watch 在完成最终 drain/snapshot 后检查计数，非零时以失败退出，避免将不完整审计结果报告为成功。
 
 ## 3. AF_UNSPEC 初始通知行为
 
