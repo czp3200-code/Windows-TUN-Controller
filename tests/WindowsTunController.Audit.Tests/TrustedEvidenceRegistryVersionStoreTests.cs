@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using WindowsTunController.Audit.Evidence;
 
@@ -8,8 +7,6 @@ namespace WindowsTunController.Audit.Tests;
 [TestClass]
 public sealed class TrustedEvidenceRegistryVersionStoreTests
 {
-    private static readonly byte[] Artifact = Encoding.UTF8.GetBytes("version-floor-test");
-
     [TestMethod]
     public void VerifyAndLoad_advances_verifier_controlled_floor_atomically()
     {
@@ -20,7 +17,8 @@ public sealed class TrustedEvidenceRegistryVersionStoreTests
 
         var registry = envelope.VerifyAndLoad(root, store);
 
-        Assert.IsNotNull(registry.ResolvePublicKey("evidence-key"));
+        using var resolvedKey = registry.ResolvePublicKey("evidence-key");
+        Assert.IsNotNull(resolvedKey);
         Assert.AreEqual(3L, store.ReadCurrentVersion());
     }
 
