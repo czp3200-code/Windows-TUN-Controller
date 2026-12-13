@@ -48,8 +48,10 @@ public static class GitHubActionsEvidenceVerifier
             var runId = RequiredInt64(runRoot, "id");
             var runAttempt = RequiredInt32(runRoot, "run_attempt");
             var workflowId = RequiredInt64(runRoot, "workflow_id");
-            var repository = RequiredString(RequiredObject(runRoot, "repository"), "full_name");
-            var repositoryId = RequiredInt64(RequiredObject(runRoot, "repository"), "id");
+            var repositoryObject = RequiredObject(runRoot, "repository");
+            var repository = RequiredString(repositoryObject, "full_name");
+            var repositoryId = RequiredInt64(repositoryObject, "id");
+            var headRepositoryId = RequiredInt64(RequiredObject(runRoot, "head_repository"), "id");
             var commitSha = RequiredString(runRoot, "head_sha");
             var workflowPath = RequiredString(runRoot, "path");
             var eventName = RequiredString(runRoot, "event");
@@ -69,7 +71,8 @@ public static class GitHubActionsEvidenceVerifier
                 RequiredInt32(jobRoot, "run_attempt") != runAttempt ||
                 !string.Equals(RequiredString(jobRoot, "status"), "completed", StringComparison.Ordinal) ||
                 !string.Equals(RequiredString(jobRoot, "conclusion"), "success", StringComparison.Ordinal) ||
-                !string.Equals(RequiredString(jobRoot, "name"), manifest.JobIdentity, StringComparison.Ordinal))
+                !string.Equals(RequiredString(jobRoot, "name"), manifest.JobIdentity, StringComparison.Ordinal) ||
+                !RequiredStringArrayContains(jobRoot, "labels", manifest.RunnerIdentity))
             {
                 return false;
             }
@@ -80,6 +83,7 @@ public static class GitHubActionsEvidenceVerifier
                 RequiredBoolean(artifactRoot, "expired") ||
                 RequiredInt64(artifactRun, "id") != runId ||
                 RequiredInt64(artifactRun, "repository_id") != expectedRepositoryId ||
+                RequiredInt64(artifactRun, "head_repository_id") != headRepositoryId ||
                 !string.Equals(RequiredString(artifactRun, "head_sha"), commitSha, StringComparison.Ordinal))
             {
                 return false;
@@ -146,6 +150,29 @@ public static class GitHubActionsEvidenceVerifier
     {
         var result = RequiredInt64(element, name);
         return checked((int)result);
+    }
+
+    private static bool RequiredStringArrayContains(JsonElement element, string name, string expected)
+    {
+        if (!element.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array)
+        {
+            throw new JsonException($"Missing or invalid string array: {name}");
+        }
+
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+            {
+                throw new JsonException($"Invalid item in string array: {name}");
+            }
+
+            if (string.Equals(item.GetString(), expected, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool RequiredBoolean(JsonElement element, string name)
