@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using System.Text;
+using System.Text;\nusing System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using WindowsTunController.Audit.Evidence;
 
@@ -101,6 +101,76 @@ public sealed class SignedEvidenceManifestTests
             Artifact, registry, "owner/repo", new string('a', 40),
             ".github/workflows/audit-ci.yml", new string('b', 40),
             0, 1, "build-and-test / windows-latest", "evidence.zip"));
+    }
+
+    [TestMethod]
+    public void Binds_manifest_to_independent_github_run_job_and_artifact_api_metadata()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(key);
+        var registry = CreateRegistry("test-key", key);
+        var archive = Encoding.UTF8.GetBytes("downloaded artifact archive");
+        var runJson = JsonSerializer.Serialize(new
+        {
+            id = 9001L,
+            run_attempt = 1,
+            workflow_id = 451889513L,
+            path = ".github/workflows/audit-ci.yml",
+            event = "pull_request",
+            status = "completed",
+            conclusion = "success",
+            head_sha = new string('a', 40),
+            repository = new { id = 12345L, full_name = "owner/repo" }
+        });
+        var jobJson = JsonSerializer.Serialize(new
+        {
+            run_id = 9001L,
+            run_attempt = 1,
+            name = "build-and-test / windows-latest",
+            status = "completed",
+            conclusion = "success"
+        });
+        var artifactJson = JsonSerializer.Serialize(new
+        {
+            id = 777L,
+            name = "evidence.zip",
+            expired = false,
+            digest = "sha256:" + Convert.ToHexString(SHA256.HashData(archive)).ToLowerInvariant(),
+            workflow_run = new
+            {
+                id = 9001L,
+                repository_id = 12345L,
+                head_sha = new string('a', 40)
+            }
+        });
+
+        Assert.IsTrue(GitHubActionsEvidenceVerifier.Verify(
+            Artifact, archive, runJson, jobJson, artifactJson, manifest, registry,
+            "owner/repo", 12345, 451889513, ".github/workflows/audit-ci.yml",
+            new string('b', 40), "pull_request"));
+
+        Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
+            Artifact, archive, runJson.Replace("9001", "9002", StringComparison.Ordinal),
+            jobJson, artifactJson, manifest, registry, "owner/repo", 12345, 451889513,
+            ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
+
+        Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
+            Artifact, archive, runJson, jobJson,
+            artifactJson.Replace("\"expired\":false", "\"expired\":true", StringComparison.Ordinal),
+            manifest, registry, "owner/repo", 12345, 451889513,
+            ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
+
+        Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
+            Artifact, archive, runJson, jobJson,
+            artifactJson.Replace("owner", "attacker", StringComparison.Ordinal),
+            manifest, registry, "owner/repo", 12345, 451889513,
+            ".github/workflows/audit-ci.yml", new string('b', 40), "pull_request"));
+
+        Assert.IsFalse(GitHubActionsEvidenceVerifier.Verify(
+            Artifact, Encoding.UTF8.GetBytes("tampered archive"),
+            runJson, jobJson, artifactJson, manifest, registry,
+            "owner/repo", 12345, 451889513, ".github/workflows/audit-ci.yml",
+            new string('b', 40), "pull_request"));
     }
 
     [TestMethod]
