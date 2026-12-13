@@ -49,6 +49,20 @@ public sealed class NativeNetworkDataCollectorTests
     }
 
     [TestMethod]
+    public void Ipv6_scope_id_must_fit_native_sockaddr_uint_field()
+    {
+        var addressBytes = System.Net.IPAddress.Parse("fe80::1").GetAddressBytes();
+        var maximumScope = new System.Net.IPAddress(addressBytes, uint.MaxValue);
+        var tooLargeScope = new System.Net.IPAddress(addressBytes, (long)uint.MaxValue + 1);
+
+        var native = NativeNetworkDataCollector.ToSockaddrInet(maximumScope);
+
+        Assert.AreEqual(uint.MaxValue, native.ScopeId);
+        Assert.ThrowsException<ArgumentOutOfRangeException>(
+            () => NativeNetworkDataCollector.ToSockaddrInet(tooLargeScope));
+    }
+
+    [TestMethod]
     public void Unsupported_sockaddr_family_is_not_silently_converted()
     {
         var address = new NativeSockaddrInet { Family = 0 };
