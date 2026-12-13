@@ -155,7 +155,7 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
-    public void Late_callback_after_stop_cannot_resolve_a_released_context()
+    public void Late_callbacks_after_stop_cannot_resolve_a_released_context()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -187,6 +187,12 @@ public sealed class NetworkChangeMonitorTests
             BindingFlags.Static | BindingFlags.NonPublic);
         Assert.IsNotNull(routeCallback);
         routeCallback.Invoke(null, [callerContext, IntPtr.Zero, 0]);
+
+        var interfaceCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnInterfaceChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(interfaceCallback);
+        interfaceCallback.Invoke(null, [callerContext, IntPtr.Zero, 0]);
         Assert.AreEqual(0, monitor.CallbackErrorCount);
     }
 
