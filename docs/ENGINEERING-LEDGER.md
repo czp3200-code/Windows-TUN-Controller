@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：`czp3200-code/Windows-TUN-Controller`
 当前分支：`main`
-当前 HEAD：`e5752c046648bc584d510769e049db970f479659`（账本更新提交前；后续以 main 实际 HEAD 为准）
+当前 HEAD：`bde789178dc0e1be0f36bc3b04d906abc5e4eb41`（ABI 探针换行修复提交；账本更新后以 main 实际 HEAD 为准）
 
 ## 产品边界（不可越过）
 
@@ -42,9 +42,21 @@ https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49064158874
 
 当前执行环境没有安装 .NET SDK（`dotnet: command not found`），因此本地未执行 dotnet build/test。不得把 GitHub Linux 通过写成 Windows 通过。
 
+
+### GitHub Actions：ABI 探针验证
+
+- Run #8，HEAD `deab0036631e5d69318ad8bbeb86d4916e54874d`：Windows ABI 探针编译失败，Windows SDK 类型未被声明。
+- 修复提交 `f6249f3a9ff650bc5b739e35b5311774e03c50f7`：设置最低 Windows 目标版本并补充 Winsock 头文件；Run #11（`49064640608`）Windows/Linux jobs 均成功，ABI 探针编译、运行和 artifact 上传成功。
+- 首份 Run #11 artifact 的输出格式存在缺陷：C++ 格式字符串将换行写成字面量 `\\n`，导致输出文件只有一行。该文件只保留为原始缺陷证据，不作为最终可读审计输出。
+- 修复提交 `bde789178dc0e1be0f36bc3b04d906abc5e4eb41`：修正 C++ 换行转义。
+- Run #12（`49064953040`）：Windows SDK ABI probe 编译和运行成功，artifact 上传成功；Linux Build/Test 成功。**截至本账本更新时，Windows job 后续 Restore/Build/Test/Smoke Test 尚未全部结束，Run #12 总体结论仍待确认。**
+- Run #12 artifact：`windows-sdk-abi-probe`，artifact ID `16654469698`，SHA-256 `c233acc04f9c406ba5ea949d7989e78a2985b54f7f719f60f62c4af872c91225`。已实际下载并检查文本内容，换行正确。
+- x64 Windows SDK 实测布局：`NET_LUID` size/alignment 8/8；`SOCKADDR_INET` 28/4；`IP_ADDRESS_PREFIX` 32/4（Prefix offset 0，PrefixLength offset 28）；`MIB_IPFORWARD_ROW2` 104/8（InterfaceLuid 0、InterfaceIndex 8、DestinationPrefix 12、NextHop 44、SitePrefixLength 72、Metric 84、Protocol 88、Origin 100）；`MIB_IPFORWARD_TABLE2` 112/8（NumEntries 0、Table 8）；`MIB_IPINTERFACE_ROW` 168/8（Family 0、InterfaceLuid 8、InterfaceIndex 16、Metric 148、NlMtu 152）；`MIB_IPINTERFACE_TABLE` 176/8（NumEntries 0、Table 8）。这些值只代表本次 x64 Windows runner SDK 环境，尚未构成 Windows 10/11 桌面实机验收。
+- 当前探针只输出了关键字段偏移，尚未输出所有结构字段偏移；在 C# 原生布局实现前，仍需扩展全字段偏移检查，并验证数组首元素步长及 Marshal 对照测试。
+
 ## 当前未完成项
 
-- Windows job 最终结果与 Windows-only smoke test。
+- Run #12 Windows job 最终结果与 Windows-only smoke test。
 - Windows 10/11 真实机器验收及原始 JSON/SHA-256 证据。
 - IPv4/IPv6 路由采集（优先研究并正确实现 `GetIpForwardTable2` / `FreeMibTable`）。
 - 接口 metric 与实际选路（`GetIpInterfaceTable`、`GetBestRoute2`）。
@@ -54,7 +66,7 @@ https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49064158874
 
 ## 下一轮唯一接续任务
 
-P0-01 下一步：Windows 10/11 桌面实机验收；扩展审计快照以采集 IPv4/IPv6 路由、接口 metric 和真实选路。进入原生路由 API 前，必须基于 Windows SDK 头文件验证结构布局、对齐、行步长和 FreeMibTable 生命周期。
+P0-01 下一步：扩展 ABI 探针输出 MIB_IPFORWARD_ROW2 与 MIB_IPINTERFACE_ROW 全字段偏移，确认动态数组首元素布局/步长；随后增加 C# Marshal 布局对照测试。未完成这些校验前，不实现原生路由表解析。
 
 ## 协作规则
 
