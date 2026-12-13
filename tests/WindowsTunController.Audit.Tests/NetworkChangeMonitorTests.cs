@@ -50,7 +50,6 @@ public sealed class NetworkChangeMonitorTests
         Assert.AreEqual((uint)0, stop.InterfaceCancelStatus);
     }
 
-
     [TestMethod]
     public void Repeated_registration_and_cancellation_cycles_complete()
     {
@@ -102,6 +101,55 @@ public sealed class NetworkChangeMonitorTests
             1,
             results.Count(result => result.RouteCancelStatus == 0 && result.InterfaceCancelStatus == 0),
             "Exactly one caller should perform both native cancellations.");
+    }
+
+    [TestMethod]
+    public void Repeated_concurrent_cancellation_survives_gc_pressure()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        for (var cycle = 0; cycle < 10; cycle++)
+        {
+            using var monitor = new NetworkChangeMonitor();
+            monitor.Start(requestInitialNotifications: true);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.IsTrue(
+                monitor.WaitForInitialNotifications(TimeSpan.FromSeconds(10)),
+                $"Initial callbacks were not received in stress cycle {cycle}.");
+
+            var events = monitor.DrainEvents();
+            var initialEvents = events.Where(item => item.IsInitialNotification).ToArray();
+            Assert.AreEqual(
+                4,
+                initialEvents.Length,
+                $"Expected four initial callbacks in stress cycle {cycle}.");
+            Assert.AreEqual(0, monitor.CallbackErrorCount);
+
+            var stopTasks = Enumerable.Range(0, 4)
+                .Select(_ => Task.Run(monitor.Stop))
+                .ToArray();
+            Task.WaitAll(stopTasks);
+
+            var results = stopTasks.Select(task => task.Result).ToArray();
+            Assert.IsTrue(
+                results.All(result => result.IsStopped),
+                $"A concurrent Stop caller failed in stress cycle {cycle}.");
+            Assert.AreEqual(
+                1,
+                results.Count(result => result.RouteCancelStatus == 0 && result.InterfaceCancelStatus == 0),
+                $"Native cancellation was not performed exactly once in stress cycle {cycle}.");
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
     }
 
     [TestMethod]
