@@ -132,6 +132,22 @@ public sealed record SignedEvidenceManifest(
         }
     }
 
+    /// <summary>
+    /// Verifies using a verifier-controlled key resolver. The manifest's KeyId selects
+    /// a pre-trusted key; no public key supplied by the manifest or artifact is trusted.
+    /// </summary>
+    public bool Verify(ReadOnlySpan<byte> artifact, ITrustedEvidenceKeyResolver trustedKeys)
+    {
+        ArgumentNullException.ThrowIfNull(trustedKeys);
+        if (string.IsNullOrWhiteSpace(KeyId))
+        {
+            return false;
+        }
+
+        using var trustedPublicKey = trustedKeys.ResolvePublicKey(KeyId);
+        return trustedPublicKey is not null && Verify(artifact, trustedPublicKey);
+    }
+
     private byte[] GetCanonicalPayload()
     {
         using var stream = new MemoryStream();
