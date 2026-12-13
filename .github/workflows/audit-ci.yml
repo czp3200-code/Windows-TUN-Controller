@@ -161,6 +161,23 @@ jobs:
           $snapshot.bestRouteQueries | Select-Object destinationAddress, interfaceLuid, interfaceIndex, selectionScope, status, errorCode | Format-Table -AutoSize
           Get-FileHash -Algorithm SHA256 $snapshotPath | Format-List
 
+          $defaultRoute = $snapshot.routes | Where-Object {
+            $_.addressFamily -eq 'ipv4' -and $_.destinationPrefix -eq '0.0.0.0/0' -and $_.interfaceIndex -gt 0
+          } | Select-Object -First 1
+          if ($null -ne $defaultRoute) {
+            $defaultRoutePath = Join-Path $env:RUNNER_TEMP 'windows-tun-controller-default-route.json'
+            dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --interface-index $defaultRoute.interfaceIndex --best-route 8.8.8.8 --output $defaultRoutePath
+            $defaultRouteSnapshot = Get-Content $defaultRoutePath -Raw | ConvertFrom-Json
+            $defaultRouteQuery = $defaultRouteSnapshot.bestRouteQueries | Where-Object { $_.destinationAddress -eq '8.8.8.8' } | Select-Object -First 1
+            if ($null -eq $defaultRouteQuery) { throw 'GetBestRoute2 returned no result for the IPv4 default-route interface.' }
+            "Default-route interface index: $($defaultRoute.interfaceIndex); GetBestRoute2 status: $($defaultRouteQuery.status); errorCode: $($defaultRouteQuery.errorCode)"
+            if ($defaultRouteQuery.status -ne 'collected') {
+              throw "GetBestRoute2 failed on the IPv4 default-route interface: status=$($defaultRouteQuery.status), errorCode=$($defaultRouteQuery.errorCode), errorMessage=$($defaultRouteQuery.errorMessage)"
+            }
+          } else {
+            'No IPv4 default route found; non-loopback GetBestRoute2 diagnostic skipped.'
+          }
+
           $watchPath = Join-Path $env:RUNNER_TEMP 'windows-tun-controller-watch.jsonl'
           dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --watch --watch-for-seconds 2 --output $watchPath
           $watchLines = @(Get-Content $watchPath)
