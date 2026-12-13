@@ -24,6 +24,7 @@ public sealed class SnapshotContractTests
             Adapters: [],
             Routes: [],
             InterfaceMetrics: [],
+            BestRouteQueries: [],
             Errors: []);
 
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(snapshot, new JsonSerializerOptions
