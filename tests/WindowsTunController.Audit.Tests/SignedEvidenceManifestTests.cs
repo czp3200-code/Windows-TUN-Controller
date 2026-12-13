@@ -301,7 +301,7 @@ public sealed class SignedEvidenceManifestTests
                     Convert.ToBase64String(spki),
                     Convert.ToHexString(SHA256.HashData(spki)),
                     Revoked: true,
-                    RevokedAtUtc: DateTimeOffset.Parse("2026-12-13T09:00:00Z"))
+                    RevokedAtUtc: DateTimeOffset.Parse("2026-12-13T11:00:00Z"))
             });
 
         // Even a signature whose claimed collection time predates revocation is denied:
@@ -332,7 +332,7 @@ public sealed class SignedEvidenceManifestTests
                     spki,
                     fingerprint,
                     Revoked: false,
-                    RevokedAtUtc: DateTimeOffset.Parse("2026-12-13T09:00:00Z"))
+                    RevokedAtUtc: DateTimeOffset.Parse("2026-12-13T11:00:00Z"))
             }));
     }
 
