@@ -23,6 +23,21 @@ public sealed class NetworkSnapshotDifferTests
         Assert.AreEqual(1, diff.Differences.Count(item => item.Kind == "interface-metric" && item.ChangeType == "changed"));
     }
 
+
+    [TestMethod]
+    public void Route_age_and_remaining_lifetimes_do_not_create_state_differences()
+    {
+        var previous = CreateSnapshot(
+            routes: [CreateRoute(5, 10, ageSeconds: 20, validLifetimeSeconds: 600, preferredLifetimeSeconds: 300)]);
+        var current = CreateSnapshot(
+            routes: [CreateRoute(5, 10, ageSeconds: 21, validLifetimeSeconds: 599, preferredLifetimeSeconds: 299)]);
+
+        var diff = NetworkSnapshotDiffer.Compare(previous, current);
+
+        Assert.IsFalse(diff.HasChanges);
+        Assert.AreEqual(0, diff.Differences.Count);
+    }
+
     [TestMethod]
     public void Adapter_address_order_does_not_create_a_false_difference()
     {
@@ -105,7 +120,12 @@ public sealed class NetworkSnapshotDifferTests
             [],
             dns);
 
-    private static IpRouteSnapshot CreateRoute(uint routeMetric, uint interfaceMetric) =>
+    private static IpRouteSnapshot CreateRoute(
+        uint routeMetric,
+        uint interfaceMetric,
+        uint ageSeconds = 0,
+        uint validLifetimeSeconds = uint.MaxValue,
+        uint preferredLifetimeSeconds = uint.MaxValue) =>
         new(
             "ipv4",
             "0.0.0.0/0",
@@ -113,15 +133,15 @@ public sealed class NetworkSnapshotDifferTests
             1,
             1,
             0,
-            uint.MaxValue,
-            uint.MaxValue,
+            validLifetimeSeconds,
+            preferredLifetimeSeconds,
             routeMetric,
             3,
             false,
             false,
             false,
             false,
-            0,
+            ageSeconds,
             0,
             interfaceMetric,
             (ulong)routeMetric + interfaceMetric);
