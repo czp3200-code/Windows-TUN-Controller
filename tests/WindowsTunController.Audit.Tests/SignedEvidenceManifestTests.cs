@@ -557,10 +557,10 @@ public sealed class SignedEvidenceManifestTests
         {
             var store = new PersistentEvidenceKeyRevocationStore(journal);
             store.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T11:00:00Z"));
-            var anchor = new TestHighWaterAnchor(2);
+            var anchor = new TestHighWaterAnchor(2, new string('0', 64));
 
             Assert.IsFalse(EvidenceRevocationAnchorValidation.ValidateAndAdvance(store, anchor));
-            Assert.AreEqual(2L, anchor.ReadSequence());
+            Assert.AreEqual(2L, anchor.ReadState().Sequence);
             Assert.AreEqual(1L, store.GetHighWaterSequence());
         }
         finally
@@ -582,10 +582,35 @@ public sealed class SignedEvidenceManifestTests
             var store = new PersistentEvidenceKeyRevocationStore(journal);
             store.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T11:00:00Z"));
             store.Revoke("key-b", DateTimeOffset.Parse("2026-12-13T11:01:00Z"));
-            var anchor = new TestHighWaterAnchor(1);
+            var anchor = new TestHighWaterAnchor(1, store.GetAnchorState().JournalHash);
 
             Assert.IsTrue(EvidenceRevocationAnchorValidation.ValidateAndAdvance(store, anchor));
-            Assert.AreEqual(2L, anchor.ReadSequence());
+            Assert.AreEqual(2L, anchor.ReadState().Sequence);
+            Assert.AreEqual(store.GetAnchorState().JournalHash, anchor.ReadState().JournalHash);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Independent_high_water_anchor_rejects_same_sequence_with_different_journal_hash()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
+        var journal = Path.Combine(directory, "revocations.jsonl");
+        try
+        {
+            var store = new PersistentEvidenceKeyRevocationStore(journal);
+            store.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T11:00:00Z"));
+            var anchor = new TestHighWaterAnchor(1, new string('A', 64));
+
+            Assert.IsFalse(EvidenceRevocationAnchorValidation.ValidateAndAdvance(store, anchor));
+            Assert.AreEqual(1L, anchor.ReadState().Sequence);
+            Assert.AreEqual(new string('A', 64), anchor.ReadState().JournalHash);
         }
         finally
         {
@@ -609,21 +634,35 @@ public sealed class SignedEvidenceManifestTests
         return stream.ToArray();
     }
 
-    private sealed class TestHighWaterAnchor(long initialSequence) : IEvidenceRevocationHighWaterAnchor
+    private sealed class TestHighWaterAnchor(long initialSequence, string initialHash) : IEvidenceRevocationHighWaterAnchor
     {
-        private long _sequence = initialSequence;
+        private readonly object _gate = new();
+        private EvidenceRevocationAnchorState _state = new(initialSequence, initialHash);
 
-        public long ReadSequence() => Interlocked.Read(ref _sequence);
-
-        public bool TryAdvance(long expectedCurrentSequence, long newSequence)
+        public EvidenceRevocationAnchorState ReadState()
         {
-            if (newSequence < expectedCurrentSequence)
+            lock (_gate)
             {
-                return false;
+                return _state;
             }
+        }
 
-            return Interlocked.CompareExchange(ref _sequence, newSequence, expectedCurrentSequence)
-                == expectedCurrentSequence;
+        public bool TryAdvance(long expectedCurrentSequence, string expectedCurrentHash, long newSequence, string newHash)
+        {
+            lock (_gate)
+            {
+                if (_state.Sequence != expectedCurrentSequence ||
+                    !string.Equals(_state.JournalHash, expectedCurrentHash, StringComparison.Ordinal) ||
+                    newSequence <= expectedCurrentSequence ||
+                    newHash is not { Length: 64 } ||
+                    !newHash.All(Uri.IsHexDigit))
+                {
+                    return false;
+                }
+
+                _state = new EvidenceRevocationAnchorState(newSequence, newHash);
+                return true;
+            }
         }
     }
 
