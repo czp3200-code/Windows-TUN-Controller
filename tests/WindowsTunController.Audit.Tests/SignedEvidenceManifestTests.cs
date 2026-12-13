@@ -210,6 +210,61 @@ public sealed class SignedEvidenceManifestTests
         Assert.ThrowsException<ArgumentException>(() => new TrustedEvidenceKeyRegistry(duplicateEntries));
     }
 
+    [TestMethod]
+    public void Rejects_malformed_registry_fingerprints()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var spki = key.ExportSubjectPublicKeyInfo();
+
+        Assert.ThrowsException<ArgumentException>(() => new TrustedEvidenceKeyRegistry(
+            new[]
+            {
+                new TrustedEvidencePublicKey("test-key", Convert.ToBase64String(spki), "not-a-sha256")
+            }));
+    }
+
+    [TestMethod]
+    public void Rejects_key_identifiers_with_surrounding_whitespace()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var spki = key.ExportSubjectPublicKeyInfo();
+        var fingerprint = Convert.ToHexString(SHA256.HashData(spki));
+
+        Assert.ThrowsException<ArgumentException>(() => new TrustedEvidenceKeyRegistry(
+            new[]
+            {
+                new TrustedEvidencePublicKey(" test-key ", Convert.ToBase64String(spki), fingerprint)
+            }));
+    }
+
+    [TestMethod]
+    public void Rejects_non_p256_keys_in_trusted_registry()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var spki = key.ExportSubjectPublicKeyInfo();
+        var fingerprint = Convert.ToHexString(SHA256.HashData(spki));
+
+        Assert.ThrowsException<ArgumentException>(() => new TrustedEvidenceKeyRegistry(
+            new[]
+            {
+                new TrustedEvidencePublicKey("test-key", Convert.ToBase64String(spki), fingerprint)
+            }));
+    }
+
+    [TestMethod]
+    public void Rejects_subject_public_key_info_with_trailing_bytes()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var spki = key.ExportSubjectPublicKeyInfo().Concat(new byte[] { 0x00 }).ToArray();
+        var fingerprint = Convert.ToHexString(SHA256.HashData(spki));
+
+        Assert.ThrowsException<ArgumentException>(() => new TrustedEvidenceKeyRegistry(
+            new[]
+            {
+                new TrustedEvidencePublicKey("test-key", Convert.ToBase64String(spki), fingerprint)
+            }));
+    }
+
     private static TrustedEvidenceKeyRegistry CreateRegistry(string keyId, ECDsa key)
     {
         var spki = key.ExportSubjectPublicKeyInfo();
