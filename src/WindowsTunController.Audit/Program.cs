@@ -6,15 +6,16 @@ using WindowsTunController.Audit;
 
 if (args.Length > 0 && (args[0] is "--help" or "-h"))
 {
-    Console.WriteLine("WindowsTunController.Audit [--output <path>] [--best-route <destination-ip>]...");
+    Console.WriteLine("WindowsTunController.Audit [--output <path>] [--interface-index <index>] [--best-route <destination-ip>]...");
     Console.WriteLine("Collects a read-only snapshot of Windows adapters, addresses, gateways, DNS, IPv4/IPv6 routes and interface metrics.");
-    Console.WriteLine("Each --best-route query is evaluated separately for every interface in the matching address family.");
+    Console.WriteLine("Each --best-route query is evaluated separately for matching interfaces; --interface-index can limit the query to one interface.");
     Console.WriteLine("GetBestRoute2 requires an interface index or LUID; these results are interface-constrained, not a global route winner.");
     Console.WriteLine("The application does not modify network configuration.");
     return;
 }
 
 string? outputPath = null;
+uint? bestRouteInterfaceIndex = null;
 var bestRouteDestinations = new List<IPAddress>();
 for (var index = 0; index < args.Length; index++)
 {
@@ -29,6 +30,20 @@ for (var index = 0; index < args.Length; index++)
             }
 
             outputPath = Path.GetFullPath(args[++index]);
+            break;
+
+        case "--interface-index":
+            if (bestRouteInterfaceIndex is not null ||
+                index + 1 >= args.Length ||
+                !uint.TryParse(args[++index], out var interfaceIndex) ||
+                interfaceIndex == 0)
+            {
+                Console.Error.WriteLine("Invalid --interface-index argument. Supply one non-zero interface index.");
+                Environment.ExitCode = 2;
+                return;
+            }
+
+            bestRouteInterfaceIndex = interfaceIndex;
             break;
 
         case "--best-route":
@@ -51,8 +66,16 @@ for (var index = 0; index < args.Length; index++)
 
 try
 {
+    if (bestRouteInterfaceIndex is not null && bestRouteDestinations.Count == 0)
+    {
+        Console.Error.WriteLine("--interface-index requires at least one --best-route destination.");
+        Environment.ExitCode = 2;
+        return;
+    }
+
     var snapshot = new NetworkSnapshotCollector().Collect(
-        bestRouteDestinations.Count == 0 ? null : bestRouteDestinations);
+        bestRouteDestinations.Count == 0 ? null : bestRouteDestinations,
+        bestRouteInterfaceIndex);
     var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions
     {
         WriteIndented = true,
