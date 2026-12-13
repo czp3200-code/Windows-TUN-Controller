@@ -1,0 +1,58 @@
+# P0-05：只读 watch 与快照差异
+
+状态：首轮 watch CLI、通知队列唤醒、事件合并、快照差异和 JSONL 输出已实现；Windows runner 已通过 2 秒有界 watch 启停 smoke test。真实 route/interface 变化事件尚未被主动制造或单独验收。
+
+## 1. 工作流
+
+1. 注册 NotifyRouteChange2 与 NotifyIpInterfaceChange（不请求初始通知）。
+2. 完成 baseline 快照。
+3. 将 callback 复制出的事件写入线程安全队列，并通过 AutoResetEvent 唤醒 watch loop。
+4. watch loop 在 callback 之外排空队列，最多合并 250ms 内的突发通知。
+5. 重新采集快照，通过 NetworkSnapshotDiffer 生成 before/after 差异。
+6. 输出 JSONL：首条为 baseline，后续为 diff。
+7. Ctrl+C 或 --watch-for-seconds 到期后，先取消两项通知，再排空最终事件并执行一次最终快照核对；最后释放 callback context。
+
+命令示例：
+
+```powershell
+dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --watch --output .\network-watch.jsonl
+dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --watch --watch-for-seconds 30 --output .\network-watch.jsonl
+```
+
+watch 模式下 --output 以 JSONL 追加写入；普通快照模式仍以 JSON 覆盖写入。
+
+## 2. 差异范围
+
+NetworkSnapshotDiffer 当前比较：
+- adapters：以 adapter Id 为 key；地址、网关和 DNS 列表排序后比较，避免顺序变化造成误报。
+- routes：按地址族、目的前缀、下一跳、接口 LUID/Index、协议和来源识别；metric 等字段变化作为 changed。
+- interface metrics：按地址族、LUID 和 Index 识别。
+- best-route queries、coverage、collection errors。
+- schemaVersion 变化。
+
+差异按 kind/key/changeType 稳定排序。通知信号与状态差异分开保留：收到通知但快照无变化时，Signals 仍保留，HasChanges 为 false。
+
+## 3. 回调与关闭边界
+
+- callback 只复制必要字段、入队并发出唤醒信号；不重采集、不比较快照、不调用系统写 API。
+- 多个 callback 可并发，使用 ConcurrentQueue 和 AutoResetEvent。
+- watch loop 在 callback 外执行 debounce、snapshot collection 和 diff。
+- 停止时先取消通知，取消成功后再排空队列并采集最终快照。
+- 不因收到通知就假定系统状态一定变化；最终以实际前后快照为准。
+
+## 4. 测试证据
+
+- NetworkChangeMonitorTests：验证 Windows 原生注册、AF_UNSPEC 初始回调、队列唤醒、取消和重复 Start 防护。
+- NetworkSnapshotDifferTests：验证路由/接口 metric 变化、adapter 地址排序稳定、通知信号保留、adapter 增删。
+- Run 49068753888：Windows Build 成功；Windows Test 18 passed / 1 skipped / 0 failed；Linux Test 17 passed / 2 skipped / 0 failed；Windows 2 秒 watch 启动和停止成功，JSONL 有效，记录数 2。
+- CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
+
+当前 CI 只证明 watch 启停、baseline JSONL 和数据结构有效。它没有证明第二条 diff 记录一定由真实 route/interface 变化触发；需检查后续日志中的 signal count 与 state difference count。未人为修改系统网络状态来制造事件。
+
+## 5. 未完成
+
+- 分析 watch smoke 第二条记录的具体信号与差异，区分自然系统事件、收集期间状态变化和其他原因。
+- 在自然发生的真实网络变化、第三方 VPN/TUN 启停场景中验证 route/interface callback 行数据与差异准确性。
+- 验证持续高频事件、重复通知、丢失/合并行为和长时间运行资源稳定性。
+- Windows 10/11 桌面实机验收。
+- 当前 diff 尚未定义复杂路由多路径冲突的语义判定；只报告事实差异，不自动采取系统操作。
