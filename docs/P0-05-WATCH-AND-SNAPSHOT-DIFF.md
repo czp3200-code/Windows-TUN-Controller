@@ -25,7 +25,7 @@ watch 模式下 --output 以 JSONL 追加写入；普通快照模式仍以 JSON 
 
 NetworkSnapshotDiffer 当前比较：
 - adapters：以 adapter Id 为 key；地址、网关和 DNS 列表排序后比较，避免顺序变化造成误报。
-- routes：按地址族、目的前缀、下一跳、接口 LUID/Index、协议和来源识别；metric 等字段变化作为 changed。
+- routes：按地址族、目的前缀、下一跳、接口 LUID/Index、协议和来源识别；metric、下一跳、接口等配置字段变化作为 changed。AgeSeconds、ValidLifetimeSeconds、PreferredLifetimeSeconds 是随时间变化的计时元数据，保留在完整快照中，但不作为状态差异比较字段。
 - interface metrics：按地址族、LUID 和 Index 识别。
 - best-route queries、coverage、collection errors。
 - schemaVersion 变化。
