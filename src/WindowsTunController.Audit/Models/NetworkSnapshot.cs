@@ -88,3 +88,20 @@ public sealed record NetworkChangeEvent(
     string? NextHop,
     DateTimeOffset ObservedAtUtc,
     string? ErrorMessage);
+
+public sealed record SnapshotDifference(
+    string Kind,
+    string ChangeType,
+    string Key,
+    string? BeforeJson,
+    string? AfterJson);
+
+public sealed record NetworkSnapshotDiff(
+    DateTimeOffset ComparedAtUtc,
+    DateTimeOffset PreviousSnapshotAtUtc,
+    DateTimeOffset CurrentSnapshotAtUtc,
+    IReadOnlyList<NetworkChangeEvent> Signals,
+    IReadOnlyList<SnapshotDifference> Differences)
+{
+    public bool HasChanges => Differences.Count > 0;
+}
