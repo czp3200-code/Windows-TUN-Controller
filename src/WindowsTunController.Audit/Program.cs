@@ -6,7 +6,7 @@ using WindowsTunController.Audit;
 if (args.Length > 0 && (args[0] is "--help" or "-h"))
 {
     Console.WriteLine("WindowsTunController.Audit [--output <path>]");
-    Console.WriteLine("Collects a read-only snapshot of Windows network adapters, addresses, gateways and DNS configuration.");
+    Console.WriteLine("Collects a read-only snapshot of Windows adapters, addresses, gateways, DNS, IPv4/IPv6 routes and interface metrics.");
     Console.WriteLine("The initial version does not modify network configuration.");
     return;
 }
