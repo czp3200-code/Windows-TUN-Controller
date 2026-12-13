@@ -133,6 +133,32 @@ public sealed record SignedEvidenceManifest(
     }
 
     /// <summary>
+    /// Verifies the signature and requires the signed provenance to match the caller's
+    /// independently selected repository, commit, workflow path, and workflow revision.
+    /// Cryptographic verification alone does not establish that a validly signed manifest
+    /// belongs to the specific build or repository a caller intended to inspect.
+    /// </summary>
+    public bool VerifyForExpectedProvenance(
+        ReadOnlySpan<byte> artifact,
+        ECDsa trustedPublicKey,
+        string expectedRepository,
+        string expectedCommitSha,
+        string expectedWorkflowPath,
+        string expectedWorkflowRevision)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedRepository);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedCommitSha);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedWorkflowPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedWorkflowRevision);
+
+        return string.Equals(Repository, expectedRepository, StringComparison.Ordinal) &&
+            string.Equals(CommitSha, expectedCommitSha, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(WorkflowPath, expectedWorkflowPath, StringComparison.Ordinal) &&
+            string.Equals(WorkflowRevision, expectedWorkflowRevision, StringComparison.OrdinalIgnoreCase) &&
+            Verify(artifact, trustedPublicKey);
+    }
+
+    /// <summary>
     /// Verifies using a verifier-controlled key resolver. The manifest's KeyId selects
     /// a pre-trusted key; no public key supplied by the manifest or artifact is trusted.
     /// </summary>
