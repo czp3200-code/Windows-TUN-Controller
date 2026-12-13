@@ -1,0 +1,358 @@
+using System.Buffers.Binary;
+using System.ComponentModel;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using WindowsTunController.Audit.Models;
+
+namespace WindowsTunController.Audit.Native;
+
+internal sealed class NativeNetworkDataCollector
+{
+    internal NativeNetworkDataSnapshot Collect()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("Native IP Helper collection is supported on Windows only.");
+        }
+
+        if (IntPtr.Size != 8)
+        {
+            var unsupported = new[]
+            {
+                new CapabilityStatus("ipv4-ipv6-routes", "unsupported", "The native ABI has only been verified for x64."),
+                new CapabilityStatus("ipv4-interface-metrics", "unsupported", "The native ABI has only been verified for x64."),
+                new CapabilityStatus("ipv6-interface-metrics", "unsupported", "The native ABI has only been verified for x64.")
+            };
+
+            return new NativeNetworkDataSnapshot([], [], unsupported, []);
+        }
+
+        var errors = new List<CollectionError>();
+        var ipv4 = ReadInterfaceMetrics(IpHelperNativeMethods.AddressFamilyIpv4, "ipv4");
+        var ipv6 = ReadInterfaceMetrics(IpHelperNativeMethods.AddressFamilyIpv6, "ipv6");
+
+        if (ipv4.Error is not null) errors.Add(ipv4.Error);
+        if (ipv6.Error is not null) errors.Add(ipv6.Error);
+
+        var interfaceMetrics = ipv4.Rows.Concat(ipv6.Rows).ToArray();
+        var metricLookup = new Dictionary<(ushort Family, ulong Luid, uint Index), IpInterfaceMetricSnapshot>();
+        foreach (var metric in interfaceMetrics)
+        {
+            var family = metric.AddressFamily == "ipv4"
+                ? IpHelperNativeMethods.AddressFamilyIpv4
+                : IpHelperNativeMethods.AddressFamilyIpv6;
+            metricLookup.TryAdd((family, metric.InterfaceLuid, metric.InterfaceIndex), metric);
+        }
+
+        var routes = ReadRoutes(metricLookup);
+        if (routes.Error is not null) errors.Add(routes.Error);
+
+        var coverage = new[]
+        {
+            new CapabilityStatus("ipv4-ipv6-routes", routes.Status, routes.Detail),
+            new CapabilityStatus("ipv4-interface-metrics", ipv4.Status, ipv4.Detail),
+            new CapabilityStatus("ipv6-interface-metrics", ipv6.Status, ipv6.Detail)
+        };
+
+        return new NativeNetworkDataSnapshot(
+            routes.Rows,
+            interfaceMetrics,
+            coverage,
+            errors);
+    }
+
+    private static TableReadResult<IpInterfaceMetricSnapshot> ReadInterfaceMetrics(
+        ushort family,
+        string familyName)
+    {
+        const string scopePrefix = "ip-interface-table:";
+        IntPtr rawTable = IntPtr.Zero;
+        uint status;
+
+        try
+        {
+            status = IpHelperNativeMethods.GetIpInterfaceTable(family, out rawTable);
+        }
+        catch (EntryPointNotFoundException exception)
+        {
+            return Unsupported<IpInterfaceMetricSnapshot>($"{scopePrefix}{familyName}", exception);
+        }
+        catch (DllNotFoundException exception)
+        {
+            return Unsupported<IpInterfaceMetricSnapshot>($"{scopePrefix}{familyName}", exception);
+        }
+        catch (Exception exception)
+        {
+            return Failed<IpInterfaceMetricSnapshot>($"{scopePrefix}{familyName}", exception);
+        }
+
+        using var tableHandle = WrapTable(rawTable);
+
+        if (status != 0)
+        {
+            return Failed<IpInterfaceMetricSnapshot>(
+                $"{scopePrefix}{familyName}",
+                new Win32Exception(unchecked((int)status), $"GetIpInterfaceTable returned {status}."));
+        }
+
+        if (tableHandle is null || tableHandle.IsInvalid)
+        {
+            return Failed<IpInterfaceMetricSnapshot>(
+                $"{scopePrefix}{familyName}",
+                new InvalidDataException("GetIpInterfaceTable succeeded without a valid table pointer."));
+        }
+
+        try
+        {
+            var pointer = tableHandle.DangerousGetHandle();
+            var count = unchecked((uint)Marshal.ReadInt32(pointer));
+            if (count == 0)
+            {
+                return Empty<IpInterfaceMetricSnapshot>($"{familyName} interface metric table is empty.");
+            }
+
+            var nativeRows = ReadRows<NativeMibIpInterfaceRow>(pointer, count, firstEntryOffset: 8);
+            var rows = new List<IpInterfaceMetricSnapshot>(nativeRows.Count);
+            var rowErrors = new List<string>();
+
+            for (var index = 0; index < nativeRows.Count; index++)
+            {
+                var row = nativeRows[index];
+                if (row.Family != family)
+                {
+                    rowErrors.Add($"Row {index} reported address family {row.Family}, expected {family}.");
+                    continue;
+                }
+
+                rows.Add(new IpInterfaceMetricSnapshot(
+                    familyName,
+                    row.InterfaceLuid.Value,
+                    row.InterfaceIndex,
+                    row.Metric,
+                    row.UseAutomaticMetric != 0,
+                    row.NlMtu));
+            }
+
+            if (rowErrors.Count > 0)
+            {
+                var error = new CollectionError(
+                    $"{scopePrefix}{familyName}",
+                    "InvalidDataException",
+                    string.Join(" ", rowErrors));
+                return rows.Count == 0
+                    ? new TableReadResult<IpInterfaceMetricSnapshot>("error", [], error, error.Message)
+                    : new TableReadResult<IpInterfaceMetricSnapshot>("partial", rows, error, error.Message);
+            }
+
+            return Collected(rows, $"{rows.Count} {familyName} interface metric rows collected.");
+        }
+        catch (Exception exception)
+        {
+            return Failed<IpInterfaceMetricSnapshot>($"{scopePrefix}{familyName}", exception);
+        }
+    }
+
+    private static TableReadResult<IpRouteSnapshot> ReadRoutes(
+        IReadOnlyDictionary<(ushort Family, ulong Luid, uint Index), IpInterfaceMetricSnapshot> metrics)
+    {
+        const string scope = "ip-forward-table";
+        IntPtr rawTable = IntPtr.Zero;
+        uint status;
+
+        try
+        {
+            status = IpHelperNativeMethods.GetIpForwardTable2(
+                IpHelperNativeMethods.AddressFamilyUnspecified,
+                out rawTable);
+        }
+        catch (EntryPointNotFoundException exception)
+        {
+            return Unsupported<IpRouteSnapshot>(scope, exception);
+        }
+        catch (DllNotFoundException exception)
+        {
+            return Unsupported<IpRouteSnapshot>(scope, exception);
+        }
+        catch (Exception exception)
+        {
+            return Failed<IpRouteSnapshot>(scope, exception);
+        }
+
+        using var tableHandle = WrapTable(rawTable);
+
+        if (status != 0)
+        {
+            return Failed<IpRouteSnapshot>(
+                scope,
+                new Win32Exception(unchecked((int)status), $"GetIpForwardTable2 returned {status}."));
+        }
+
+        if (tableHandle is null || tableHandle.IsInvalid)
+        {
+            return Failed<IpRouteSnapshot>(
+                scope,
+                new InvalidDataException("GetIpForwardTable2 succeeded without a valid table pointer."));
+        }
+
+        try
+        {
+            var pointer = tableHandle.DangerousGetHandle();
+            var count = unchecked((uint)Marshal.ReadInt32(pointer));
+            if (count == 0)
+            {
+                return Empty<IpRouteSnapshot>("The IPv4/IPv6 route table is empty.");
+            }
+
+            var nativeRows = ReadRows<NativeMibIpForwardRow2>(pointer, count, firstEntryOffset: 8);
+            var rows = new List<IpRouteSnapshot>(nativeRows.Count);
+            var rowErrors = new List<string>();
+
+            for (var index = 0; index < nativeRows.Count; index++)
+            {
+                try
+                {
+                    var row = nativeRows[index];
+                    var family = row.DestinationPrefix.Prefix.Family;
+                    var familyName = GetFamilyName(family);
+                    var destination = ToIpAddress(row.DestinationPrefix.Prefix);
+                    var nextHop = ToIpAddress(row.NextHop);
+
+                    if (destination.AddressFamily != nextHop.AddressFamily)
+                    {
+                        throw new InvalidDataException("Destination prefix and next-hop address families differ.");
+                    }
+
+                    metrics.TryGetValue(
+                        (family, row.InterfaceLuid.Value, row.InterfaceIndex),
+                        out var interfaceMetric);
+
+                    ulong? combinedMetric = row.Metric == uint.MaxValue || interfaceMetric is null
+                        ? null
+                        : (ulong)row.Metric + interfaceMetric.Metric;
+
+                    rows.Add(new IpRouteSnapshot(
+                        familyName,
+                        $"{destination}/{row.DestinationPrefix.PrefixLength}",
+                        nextHop.ToString(),
+                        row.InterfaceLuid.Value,
+                        row.InterfaceIndex,
+                        row.SitePrefixLength,
+                        row.ValidLifetime,
+                        row.PreferredLifetime,
+                        row.Metric,
+                        row.Protocol,
+                        row.Loopback != 0,
+                        row.AutoconfigureAddress != 0,
+                        row.Publish != 0,
+                        row.Immortal != 0,
+                        row.Age,
+                        row.Origin,
+                        interfaceMetric?.Metric,
+                        combinedMetric));
+                }
+                catch (Exception exception)
+                {
+                    rowErrors.Add($"Route row {index}: {exception.GetType().Name}: {exception.Message}");
+                }
+            }
+
+            if (rowErrors.Count > 0)
+            {
+                var error = new CollectionError(scope, "InvalidDataException", string.Join(" ", rowErrors));
+                return rows.Count == 0
+                    ? new TableReadResult<IpRouteSnapshot>("error", [], error, error.Message)
+                    : new TableReadResult<IpRouteSnapshot>("partial", rows, error, error.Message);
+            }
+
+            return Collected(rows, $"{rows.Count} IPv4/IPv6 route rows collected.");
+        }
+        catch (Exception exception)
+        {
+            return Failed<IpRouteSnapshot>(scope, exception);
+        }
+    }
+
+    private static IPAddress ToIpAddress(NativeSockaddrInet address)
+    {
+        switch (address.Family)
+        {
+            case IpHelperNativeMethods.AddressFamilyIpv4:
+            {
+                Span<byte> bytes = stackalloc byte[4];
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes, address.AddressOrFlowInfo);
+                return new IPAddress(bytes);
+            }
+            case IpHelperNativeMethods.AddressFamilyIpv6:
+            {
+                Span<byte> bytes = stackalloc byte[16];
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes[0..4], address.AddressPart0);
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes[4..8], address.AddressPart1);
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes[8..12], address.AddressPart2);
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes[12..16], address.AddressPart3);
+                return new IPAddress(bytes, address.ScopeId);
+            }
+            default:
+                throw new InvalidDataException($"Unsupported native address family: {address.Family}.");
+        }
+    }
+
+    private static string GetFamilyName(ushort family) => family switch
+    {
+        IpHelperNativeMethods.AddressFamilyIpv4 => "ipv4",
+        IpHelperNativeMethods.AddressFamilyIpv6 => "ipv6",
+        _ => throw new InvalidDataException($"Unsupported route address family: {family}.")
+    };
+
+    private static List<T> ReadRows<T>(IntPtr table, uint count, int firstEntryOffset)
+        where T : struct
+    {
+        if (count > int.MaxValue)
+        {
+            throw new InvalidDataException($"Native table entry count is too large: {count}.");
+        }
+
+        var rowSize = Marshal.SizeOf<T>();
+        var baseAddress = table.ToInt64();
+        var rows = new List<T>((int)count);
+
+        for (var index = 0; index < (int)count; index++)
+        {
+            var offset = checked((long)firstEntryOffset + (long)index * rowSize);
+            var rowAddress = new IntPtr(checked(baseAddress + offset));
+            rows.Add(Marshal.PtrToStructure<T>(rowAddress));
+        }
+
+        return rows;
+    }
+
+    private static SafeMibTableHandle? WrapTable(IntPtr pointer) =>
+        pointer == IntPtr.Zero ? null : new SafeMibTableHandle(pointer);
+
+    private static TableReadResult<T> Collected<T>(IReadOnlyList<T> rows, string detail) =>
+        new("collected", rows, null, detail);
+
+    private static TableReadResult<T> Empty<T>(string detail) =>
+        new("empty", [], null, detail);
+
+    private static TableReadResult<T> Unsupported<T>(string scope, Exception exception) =>
+        new("unsupported", [], ToError(scope, exception), exception.Message);
+
+    private static TableReadResult<T> Failed<T>(string scope, Exception exception) =>
+        new("error", [], ToError(scope, exception), exception.Message);
+
+    private static CollectionError ToError(string scope, Exception exception) =>
+        new(scope, exception.GetType().FullName ?? exception.GetType().Name, exception.Message);
+
+    private sealed record TableReadResult<T>(
+        string Status,
+        IReadOnlyList<T> Rows,
+        CollectionError? Error,
+        string Detail);
+}
+
+internal sealed record NativeNetworkDataSnapshot(
+    IReadOnlyList<IpRouteSnapshot> Routes,
+    IReadOnlyList<IpInterfaceMetricSnapshot> InterfaceMetrics,
+    IReadOnlyList<CapabilityStatus> Coverage,
+    IReadOnlyList<CollectionError> Errors);
