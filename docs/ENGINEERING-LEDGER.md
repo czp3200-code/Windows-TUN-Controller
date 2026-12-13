@@ -131,6 +131,7 @@ Run 链接：
 - Run #49085712861（提交 32b652d）：Windows Build 0 warnings/0 errors，Test 36 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 22 passed/15 skipped/0 failed。Windows 两项注册各收到两个 AF_UNSPEC 初始确认；ABI probe 成功；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 查询成功、callback errors=0。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49085712861。
 - 新增 callback 队列合并唤醒回归测试：128 个 callback 只要求一次 AutoResetEvent wakeup，但必须完整排空 128 条队列事件（route/interface 各 64），证明唤醒合并不会丢事件。
 - Run #49086306257（提交 3b5561e）：Windows Build 0 warnings/0 errors，Test 37 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 22 passed/16 skipped/0 failed。Windows ABI probe 成功；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 查询成功、callback errors=0。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49086306257。
+- Run #49086306257（提交 3b5561e）：Windows Build 0 warnings/0 errors，Test 37 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 22 passed/16 skipped/0 failed。Windows ABI probe 成功；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 查询成功、callback errors=0。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49086306257。
 - Run #49085924206（文档同步）：Windows Build 0 warnings/0 errors，Test 36 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 22 passed/15 skipped/0 failed。Windows 两项注册各收到两个初始确认；只读 smoke 26 条 route/interface metric 关联、2 次 GetBestRoute2 查询成功、callback errors=0。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49085924206。
 - Run 49080288790 的初次测试错误期待 interface 未知 family 也计为 callback error；复核确认实现有意保留 unknown:0 事件并继续记录身份字段，修正测试期望后 Run 49080510635 通过。
 - 历史 CI 诊断：提交 9ff8d49 至 5883819 期间的 runs 49077234776、49077247977、49077521827、49077544763、49077592404、49077716289 均停留在 Test/in_progress，未计为通过。源码复审确认 interface callback 在 ResolveContext 已取得 lease 后重复 TryEnterCallback，造成 Stop 永久等待；提交 26e3828 修复，Run 49077928816 和含 route/interface callback lease 平衡回归测试的 Run 49077969761 均成功。
@@ -180,7 +181,7 @@ Run 链接：
 - GetBestRoute2 已有按接口约束实现；查询结果不是全系统唯一选路。loopback 目标在非 loopback 接口上返回 ERROR_INVALID_PARAMETER (87)，但外部目标 8.8.8.8 在真实 default-route interface index 14 上成功；不能把 87 直接解释为 no-route，仍需覆盖更多目标/接口组合。
 - NetworkChangeMonitor 已接入 watch 模式和快照差异；有界 watch、重复注册/取消、并发 Stop 和 GC 生命周期已通过 Windows runner。route 计时字段误报已修复；真实 route/interface change event 尚未在自然网络变化或第三方 VPN/TUN 启停中验证。
 - WFP 只读枚举。
-- 长期 watch 稳定性、突发/重复通知压力测试和真实网络事件证据；当前 diff 只报告事实差异，不做冲突语义判断。
+- 更长时间 watch 稳定性与真实网络事件证据；合成 callback burst、并发 Stop 和队列唤醒合并已有覆盖，但不能替代真实 OS 通知风暴。当前 diff 只报告事实差异，不做冲突语义判断。
 - Windows 10/11 桌面实机测试；GitHub runner 是 Windows Server 2025，不能冒充桌面验收。
 - 更广的真实测试矩阵：无 VPN、单/双 VPN、强制退出、服务崩溃、虚拟网卡消失、网络切换、DHCP、休眠恢复、IPv4/IPv6、DNS 变化、第三方升级/卸载。
 - P0 全部验收前不进入 P1 冲突检测，更不进入主动保护写操作。
