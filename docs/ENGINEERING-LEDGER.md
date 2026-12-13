@@ -175,7 +175,7 @@ Run 链接：
 
 ## 9. 下一项唯一接续任务
 
-P0-06：优先验证真实 route/interface change event 的处理准确性。已增加并通过 Windows 120 秒只读 watch soak（仅 baseline，无变化信号），并修复 callback lease 平衡与 Stop drain 竞态；仍未证明自然网络变化或第三方 VPN/TUN 启停会产生正确信号和差异。后续可继续扩展更长 soak 与高频/重复通知压力测试，但不能用合成 callback 代替真实事件验收。不得主动修改系统网络状态来制造测试事件；不得把初始通知当成实际变化，也不得宣称 Windows 10/11 桌面验收完成。
+P0-06：优先验证真实 route/interface change event 的处理准确性。已通过 Windows 120 秒只读 watch soak（仅 baseline，无变化信号）；callback lease 平衡、Stop drain 竞态、IPv4/IPv6 callback row projection、非法 route row 计数、unknown interface family 分类，以及 128 个注入 callback 与 4 个并发 Stop 的压力测试均已覆盖。以上注入测试不等于真实 OS 通知风暴；仍未证明自然网络变化或第三方 VPN/TUN 启停会产生正确信号和差异。后续重点转向真实事件证据与更长 soak；不得主动修改系统网络状态来制造测试事件，不得把初始通知当成实际变化，也不得宣称 Windows 10/11 桌面验收完成。
 
 ## 10. 协作规则
 
