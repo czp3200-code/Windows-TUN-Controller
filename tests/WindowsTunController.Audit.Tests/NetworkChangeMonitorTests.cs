@@ -361,6 +361,55 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
+    public void Null_row_callbacks_preserve_initial_signals_without_inventing_network_facts()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+
+        var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnRouteChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        var interfaceCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnInterfaceChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(routeCallback);
+        Assert.IsNotNull(interfaceCallback);
+
+        routeCallback.Invoke(null, [callerContext, IntPtr.Zero, 3]);
+        interfaceCallback.Invoke(null, [callerContext, IntPtr.Zero, 3]);
+
+        var events = monitor.DrainEvents();
+        Assert.AreEqual(2, events.Count);
+        var routeEvent = events.Single(item => item.Source == "route");
+        Assert.IsTrue(routeEvent.IsInitialNotification);
+        Assert.AreEqual(3, routeEvent.NotificationType);
+        Assert.IsNull(routeEvent.AddressFamily);
+        Assert.IsNull(routeEvent.InterfaceLuid);
+        Assert.IsNull(routeEvent.InterfaceIndex);
+        Assert.IsNull(routeEvent.DestinationPrefix);
+        Assert.IsNull(routeEvent.NextHop);
+
+        var interfaceEvent = events.Single(item => item.Source == "interface");
+        Assert.IsTrue(interfaceEvent.IsInitialNotification);
+        Assert.AreEqual(3, interfaceEvent.NotificationType);
+        Assert.IsNull(interfaceEvent.AddressFamily);
+        Assert.IsNull(interfaceEvent.InterfaceLuid);
+        Assert.IsNull(interfaceEvent.InterfaceIndex);
+        Assert.IsNull(interfaceEvent.DestinationPrefix);
+        Assert.IsNull(interfaceEvent.NextHop);
+        Assert.AreEqual(0, monitor.CallbackErrorCount);
+
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+
+    [TestMethod]
     public void Concurrent_route_and_interface_callback_burst_races_safely_with_stop()
     {
         if (!OperatingSystem.IsWindows())
