@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.NetworkInformation;
 using System.Runtime.Versioning;
 using WindowsTunController.Audit.Models;
@@ -7,7 +8,7 @@ namespace WindowsTunController.Audit;
 
 public sealed class NetworkSnapshotCollector
 {
-    public NetworkSnapshot Collect()
+    public NetworkSnapshot Collect(IReadOnlyList<IPAddress>? bestRouteDestinations = null)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -41,7 +42,7 @@ public sealed class NetworkSnapshotCollector
             }
         }
 
-        var nativeData = new NativeNetworkDataCollector().Collect();
+        var nativeData = new NativeNetworkDataCollector().Collect(bestRouteDestinations);
 
         return new NetworkSnapshot(
             SchemaVersion: 1,
@@ -65,6 +66,7 @@ public sealed class NetworkSnapshotCollector
             Adapters: adapters,
             Routes: nativeData.Routes,
             InterfaceMetrics: nativeData.InterfaceMetrics,
+            BestRouteQueries: nativeData.BestRouteQueries,
             Errors: errors.Concat(nativeData.Errors).ToArray());
     }
 
