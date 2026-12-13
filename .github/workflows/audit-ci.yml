@@ -69,10 +69,44 @@ jobs:
           if ($routeCoverage.status -eq 'collected' -and $snapshot.routes.Count -eq 0) {
             throw 'Route coverage says collected but the route list is empty.'
           }
+          $metricKeys = @{}
+          foreach ($metric in $snapshot.interfaceMetrics) {
+            $key = "$($metric.addressFamily)|$($metric.interfaceLuid)|$($metric.interfaceIndex)"
+            if ($metricKeys.ContainsKey($key)) { throw "Duplicate interface metric key: $key" }
+            $metricKeys[$key] = $metric.metric
+          }
+          $joinedMetricCount = 0
+          foreach ($route in $snapshot.routes) {
+            if ($route.addressFamily -notin @('ipv4', 'ipv6')) { throw "Unknown route family: $($route.addressFamily)" }
+            $prefixParts = $route.destinationPrefix.Split('/')
+            if ($prefixParts.Count -ne 2) { throw "Malformed destination prefix: $($route.destinationPrefix)" }
+            $destination = [System.Net.IPAddress]::Parse($prefixParts[0])
+            $nextHop = [System.Net.IPAddress]::Parse($route.nextHop)
+            if ($destination.AddressFamily -ne $nextHop.AddressFamily) { throw "Address family mismatch in route: $($route.destinationPrefix)" }
+            $prefixLength = [int]$prefixParts[1]
+            $maxPrefix = if ($route.addressFamily -eq 'ipv4') { 32 } else { 128 }
+            if ($prefixLength -lt 0 -or $prefixLength -gt $maxPrefix) { throw "Invalid prefix length: $($route.destinationPrefix)" }
+            $key = "$($route.addressFamily)|$($route.interfaceLuid)|$($route.interfaceIndex)"
+            if ($metricKeys.ContainsKey($key)) {
+              $joinedMetricCount++
+              if ($null -eq $route.interfaceMetric -or [uint64]$route.interfaceMetric -ne [uint64]$metricKeys[$key]) {
+                throw "Route/interface metric join mismatch: $key"
+              }
+            }
+            if ([uint64]$route.routeMetricOffset -eq 4294967295 -or $null -eq $route.interfaceMetric) {
+              if ($null -ne $route.combinedMetric) { throw "Unexpected combined metric for $key" }
+            } else {
+              $expectedMetric = [uint64]$route.routeMetricOffset + [uint64]$route.interfaceMetric
+              if ($null -eq $route.combinedMetric -or [uint64]$route.combinedMetric -ne $expectedMetric) {
+                throw "Combined metric mismatch for $key"
+              }
+            }
+          }
           'Coverage summary:'
           $snapshot.coverage | Select-Object capability, status | Format-Table -AutoSize
           'Route counts by family:'
           $snapshot.routes | Group-Object addressFamily | Select-Object Name, Count | Format-Table -AutoSize
           'Interface metric counts by family:'
           $snapshot.interfaceMetrics | Group-Object addressFamily | Select-Object Name, Count | Format-Table -AutoSize
+          "Routes with matching interface metric: $joinedMetricCount"
           Get-FileHash -Algorithm SHA256 $snapshotPath | Format-List
