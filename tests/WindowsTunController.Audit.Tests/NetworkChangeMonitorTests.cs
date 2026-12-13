@@ -155,7 +155,7 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
-    public void Stop_drains_an_active_callback_and_ignores_late_callbacks()
+    public void Callback_context_drains_active_leases_and_ignores_late_callbacks()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -179,32 +179,32 @@ public sealed class NetworkChangeMonitorTests
         var callbackContext = resolveContext.Invoke(null, [callerContext]);
         Assert.IsNotNull(callbackContext);
 
-        var exitCallback = callbackContext.GetType().GetMethod(
+        var contextType = callbackContext.GetType();
+        var stopAccepting = contextType.GetMethod(
+            "StopAcceptingCallbacks",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        var waitForDrain = contextType.GetMethod(
+            "WaitForCallbacksToDrain",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        var exitCallback = contextType.GetMethod(
             "ExitCallback",
             BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(stopAccepting);
+        Assert.IsNotNull(waitForDrain);
         Assert.IsNotNull(exitCallback);
 
-        using var stopStarted = new ManualResetEventSlim();
-        var stopTask = Task.Run(() =>
-        {
-            stopStarted.Set();
-            return monitor.Stop();
-        });
+        stopAccepting.Invoke(callbackContext, null);
+        Assert.IsNull(resolveContext.Invoke(null, [callerContext]));
 
-        Assert.IsTrue(stopStarted.Wait(TimeSpan.FromSeconds(5)));
-        try
-        {
-            Assert.IsFalse(
-                stopTask.Wait(TimeSpan.FromMilliseconds(100)),
-                "Stop returned before the active callback lease was released.");
-        }
-        finally
-        {
-            exitCallback.Invoke(callbackContext, null);
-        }
+        var drainTask = Task.Run(() => waitForDrain.Invoke(callbackContext, null));
+        Assert.IsFalse(
+            drainTask.Wait(TimeSpan.FromMilliseconds(100)),
+            "Callback drain completed while an active lease was still held.");
 
-        Assert.IsTrue(stopTask.Wait(TimeSpan.FromSeconds(10)), "Stop did not finish after the active callback exited.");
-        var stop = stopTask.Result;
+        exitCallback.Invoke(callbackContext, null);
+        Assert.IsTrue(drainTask.Wait(TimeSpan.FromSeconds(10)), "Callback drain did not finish after the lease exited.");
+
+        var stop = monitor.Stop();
         Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
         Assert.IsNull(resolveContext.Invoke(null, [callerContext]));
 
