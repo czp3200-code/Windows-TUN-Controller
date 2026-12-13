@@ -65,6 +65,7 @@ public sealed class NetworkSnapshotCollector
             Errors: errors);
     }
 
+    [SupportedOSPlatform("windows")]
     private static NetworkAdapterSnapshot CaptureAdapter(NetworkInterface networkInterface)
     {
         var properties = networkInterface.GetIPProperties();
