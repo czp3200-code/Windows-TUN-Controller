@@ -273,6 +273,14 @@ static void RunWatch(
             WriteRecord(writer, new { type = "diff", diff = finalDiff }, jsonOptions);
         }
 
+        var callbackErrors = monitor.CallbackErrorCount;
+        Console.Error.WriteLine($"Network callback errors: {callbackErrors}");
+        if (callbackErrors > 0)
+        {
+            throw new InvalidOperationException(
+                $"Network change callback reported {callbackErrors} error(s); watch output may be incomplete.");
+        }
+
         Console.Error.WriteLine("Read-only network watch stopped.");
     }
     finally
