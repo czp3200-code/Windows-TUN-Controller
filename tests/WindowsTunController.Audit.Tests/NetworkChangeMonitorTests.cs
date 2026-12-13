@@ -386,6 +386,8 @@ public sealed class NetworkChangeMonitorTests
         {
             Marshal.StructureToPtr(invalidRoute, routePointer, fDeleteOld: false);
             Marshal.WriteInt16(interfacePointer, 0, 0);
+            Marshal.WriteInt64(interfacePointer, 8, 0x0102030405060708L);
+            Marshal.WriteInt32(interfacePointer, 16, 77);
 
             var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
                 "OnRouteChange",
@@ -410,6 +412,8 @@ public sealed class NetworkChangeMonitorTests
         Assert.AreEqual(1, events.Count);
         Assert.AreEqual("interface", events[0].Source);
         Assert.AreEqual("unknown:0", events[0].AddressFamily);
+        Assert.AreEqual(0x0102030405060708UL, events[0].InterfaceLuid);
+        Assert.AreEqual((uint)77, events[0].InterfaceIndex);
 
         var stop = monitor.Stop();
         Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
