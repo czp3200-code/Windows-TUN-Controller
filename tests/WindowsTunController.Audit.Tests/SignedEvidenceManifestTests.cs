@@ -467,6 +467,87 @@ public sealed class SignedEvidenceManifestTests
             }));
     }
 
+    [TestMethod]
+    public void Persistent_revocation_survives_store_recreation_and_is_idempotent()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
+        var journal = Path.Combine(directory, "revocations.jsonl");
+        try
+        {
+            var first = new PersistentEvidenceKeyRevocationStore(journal);
+            Assert.AreEqual(0L, first.GetHighWaterSequence());
+            Assert.AreEqual(1L, first.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T11:00:00Z")));
+            Assert.IsTrue(first.IsRevoked("key-a"));
+
+            var restarted = new PersistentEvidenceKeyRevocationStore(journal);
+            Assert.IsTrue(restarted.IsRevoked("key-a"));
+            Assert.AreEqual(1L, restarted.GetHighWaterSequence());
+            Assert.AreEqual(1L, restarted.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T12:00:00Z")));
+            Assert.AreEqual(1L, restarted.GetHighWaterSequence());
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task Multiple_store_instances_serialize_concurrent_revocations_without_lost_updates()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
+        var journal = Path.Combine(directory, "revocations.jsonl");
+        try
+        {
+            var stores = Enumerable.Range(0, 8)
+                .Select(_ => new PersistentEvidenceKeyRevocationStore(journal))
+                .ToArray();
+            var tasks = stores.Select((store, index) => Task.Run(() =>
+                store.Revoke("key-" + index, DateTimeOffset.Parse("2026-12-13T11:00:00Z"))));
+            var sequences = await Task.WhenAll(tasks);
+
+            Assert.AreEqual(8, sequences.Distinct().Count());
+            var recovered = new PersistentEvidenceKeyRevocationStore(journal);
+            Assert.AreEqual(8L, recovered.GetHighWaterSequence());
+            for (var index = 0; index < 8; index++)
+            {
+                Assert.IsTrue(recovered.IsRevoked("key-" + index));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Persistent_revocation_journal_fails_closed_on_truncated_or_modified_history()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
+        var journal = Path.Combine(directory, "revocations.jsonl");
+        try
+        {
+            var store = new PersistentEvidenceKeyRevocationStore(journal);
+            store.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T11:00:00Z"));
+            File.AppendAllText(journal, "{incomplete", new UTF8Encoding(false));
+
+            var recovered = new PersistentEvidenceKeyRevocationStore(journal);
+            Assert.ThrowsException<InvalidDataException>(() => recovered.IsRevoked("key-a"));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static byte[] CreateArtifactArchive(byte[] evidence)
     {
         using var stream = new MemoryStream();
