@@ -123,6 +123,11 @@ public sealed class PersistentEvidenceKeyRevocationStore
             throw new ArgumentException("Key identifiers must not contain surrounding whitespace.", nameof(keyId));
         }
 
+        if (revokedAtUtc == default)
+        {
+            throw new ArgumentOutOfRangeException(nameof(revokedAtUtc), "Revocation timestamp must be explicitly supplied.");
+        }
+
         using var heldLock = AcquireLock();
         var state = ReadState();
         if (state.RevokedKeyIds.Contains(keyId))
@@ -202,6 +207,7 @@ public sealed class PersistentEvidenceKeyRevocationStore
                 record.Sequence != checked(sequence + 1) ||
                 string.IsNullOrWhiteSpace(record.KeyId) ||
                 !string.Equals(record.KeyId, record.KeyId.Trim(), StringComparison.Ordinal) ||
+                record.RevokedAtUtc == default ||
                 !string.Equals(record.PreviousHash, previousHash, StringComparison.Ordinal) ||
                 !IsSha256Hex(record.RecordHash) ||
                 !string.Equals(record.RecordHash, ComputeRecordHash(record with { RecordHash = string.Empty }), StringComparison.Ordinal))
@@ -250,8 +256,8 @@ public sealed class PersistentEvidenceKeyRevocationStore
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }
 
-    private static bool IsSha256Hex(string value) =>
-        value.Length == 64 && value.All(Uri.IsHexDigit);
+    private static bool IsSha256Hex(string? value) =>
+        value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     private sealed record JournalRecord(
         int SchemaVersion,
