@@ -136,6 +136,14 @@ Run 链接：
 - CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
 - 详细设计：docs/P0-05-WATCH-AND-SNAPSHOT-DIFF.md
 
+### P0-06 本轮新增压力测试（CI 待验证）
+- 提交 e1bcb3aea529bfe406f2f5669d824c6d2bd4fa22：新增 `Repeated_concurrent_cancellation_survives_gc_pressure` Windows 集成测试。
+- 测试执行 10 轮真实 IP Helper route/interface 通知注册；每轮强制 GC，等待 AF_UNSPEC 的 4 个初始通知，检查 callback error count，再由 4 个并发 Stop 调用竞争取消；断言所有调用最终 IsStopped，且只有一个调用实际完成两项 native cancellation。
+- 该测试不修改路由、DNS、接口或隧道状态；初始通知仅作为注册/回调生命周期证据，不冒充真实网络变化事件。
+- Run #111（49073550766）已由 push 触发；截至本次账本更新，Windows job 仍在 setup-dotnet 阶段，Linux Build/Test 已成功，Windows 结果待定。不得提前记为通过。
+- 代码提交：https://github.com/czp3200-code/Windows-TUN-Controller/commit/e1bcb3aea529bfe406f2f5669d824c6d2bd4fa22
+- CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49073550766
+
 ## 8. 当前未完成项
 
 - GetBestRoute2 已有按接口约束实现；查询结果不是全系统唯一选路。loopback 目标在非 loopback 接口上返回 ERROR_INVALID_PARAMETER (87)，但外部目标 8.8.8.8 在真实 default-route interface index 14 上成功；不能把 87 直接解释为 no-route，仍需覆盖更多目标/接口组合。
