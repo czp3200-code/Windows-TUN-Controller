@@ -199,10 +199,13 @@ internal sealed class NetworkChangeMonitor : IDisposable
                     }
 
                     // Serialize registry lookup + callback lease acquisition with shutdown.
-                    // Once this lock is released, no new callback can enter and all accepted
-                    // callbacks have drained.
-                    _context.StopAcceptingCallbacksAndWait();
+                    // No callback can acquire a new lease after the registry entry is removed.
+                    _context.StopAcceptingCallbacks();
                 }
+
+                // Wait outside the registry lock so callback exits and diagnostics cannot
+                // be blocked by shutdown while accepted callback leases drain.
+                _context.WaitForCallbacksToDrain();
 
                 if (Interlocked.Exchange(ref _contextHandleAllocated, 0) == 1)
                 {
@@ -444,11 +447,18 @@ internal sealed class NetworkChangeMonitor : IDisposable
             }
         }
 
-        internal void StopAcceptingCallbacksAndWait()
+        internal void StopAcceptingCallbacks()
         {
             lock (_callbackGate)
             {
                 _acceptingCallbacks = false;
+            }
+        }
+
+        internal void WaitForCallbacksToDrain()
+        {
+            lock (_callbackGate)
+            {
                 while (_activeCallbacks > 0)
                 {
                     System.Threading.Monitor.Wait(_callbackGate);
