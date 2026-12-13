@@ -159,6 +159,31 @@ public sealed record SignedEvidenceManifest(
     }
 
     /// <summary>
+    /// Verifies expected provenance using a verifier-controlled key resolver. This keeps
+    /// provenance matching and trusted-key selection in one operation for normal callers.
+    /// </summary>
+    public bool VerifyForExpectedProvenance(
+        ReadOnlySpan<byte> artifact,
+        ITrustedEvidenceKeyResolver trustedKeys,
+        string expectedRepository,
+        string expectedCommitSha,
+        string expectedWorkflowPath,
+        string expectedWorkflowRevision)
+    {
+        ArgumentNullException.ThrowIfNull(trustedKeys);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedRepository);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedCommitSha);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedWorkflowPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedWorkflowRevision);
+
+        return string.Equals(Repository, expectedRepository, StringComparison.Ordinal) &&
+            string.Equals(CommitSha, expectedCommitSha, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(WorkflowPath, expectedWorkflowPath, StringComparison.Ordinal) &&
+            string.Equals(WorkflowRevision, expectedWorkflowRevision, StringComparison.OrdinalIgnoreCase) &&
+            Verify(artifact, trustedKeys);
+    }
+
+    /// <summary>
     /// Verifies using a verifier-controlled key resolver. The manifest's KeyId selects
     /// a pre-trusted key; no public key supplied by the manifest or artifact is trusted.
     /// </summary>
