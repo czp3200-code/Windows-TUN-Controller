@@ -70,6 +70,40 @@ public sealed class SignedEvidenceManifestTests
     }
 
     [TestMethod]
+    public void Requires_exact_independent_github_run_job_and_artifact_identity()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(key);
+        var registry = CreateRegistry("test-key", key);
+
+        Assert.IsTrue(manifest.VerifyForExpectedRun(
+            Artifact, registry, "owner/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40),
+            9001, 1, "build-and-test / windows-latest", "evidence.zip"));
+
+        Assert.IsFalse(manifest.VerifyForExpectedRun(
+            Artifact, registry, "owner/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40),
+            9002, 1, "build-and-test / windows-latest", "evidence.zip"));
+        Assert.IsFalse(manifest.VerifyForExpectedRun(
+            Artifact, registry, "owner/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40),
+            9001, 2, "build-and-test / windows-latest", "evidence.zip"));
+        Assert.IsFalse(manifest.VerifyForExpectedRun(
+            Artifact, registry, "owner/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40),
+            9001, 1, "untrusted-job", "evidence.zip"));
+        Assert.IsFalse(manifest.VerifyForExpectedRun(
+            Artifact, registry, "owner/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40),
+            9001, 1, "build-and-test / windows-latest", "replacement.zip"));
+        Assert.IsFalse(manifest.VerifyForExpectedRun(
+            Artifact, registry, "owner/repo", new string('a', 40),
+            ".github/workflows/audit-ci.yml", new string('b', 40),
+            0, 1, "build-and-test / windows-latest", "evidence.zip"));
+    }
+
+    [TestMethod]
     public void Rejects_artifact_byte_tampering()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
