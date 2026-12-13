@@ -22,6 +22,8 @@ public sealed class SnapshotContractTests
                 new("ipv4-ipv6-routes", "not-implemented", "pending")
             ],
             Adapters: [],
+            Routes: [],
+            InterfaceMetrics: [],
             Errors: []);
 
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(snapshot, new JsonSerializerOptions
