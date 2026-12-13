@@ -53,9 +53,9 @@ Run 49067944732：
 
 ### 迟到回调边界（提交 60c9fba / 66c2100）
 
-Microsoft 对 CancelMibChangeNotify2 的说明明确其职责是 deregister 通知，并禁止在同一回调线程中调用；文档没有明确承诺成功返回时所有已进入或排队的 callback 都已完全退出。因此实现不再把 GCHandle.FromIntPtr 的调用与 GCHandle.Free 的时序安全寄托在该假设上：callback 通过并发注册表查找上下文，成功取消后移除条目，迟到 callback 无法再取得已释放上下文。测试 Late_callback_after_stop_cannot_resolve_a_released_context 在 Windows runner 上通过反射捕获 CallerContext，Stop 后验证 ResolveContext 返回 null，并直接调用 callback trampoline 验证其被忽略。此测试验证的是迟到回调入口的安全边界，不是实际网络变化事件。
+Microsoft 对 CancelMibChangeNotify2 的说明明确其职责是 deregister 通知，并禁止在同一回调线程中调用；文档没有明确承诺成功返回时所有已进入或排队的 callback 都已完全退出。因此实现不再把 GCHandle.FromIntPtr 的调用与 GCHandle.Free 的时序安全寄托在该假设上：callback 通过并发注册表查找上下文，成功取消后移除条目，迟到 callback 无法再取得已释放上下文。测试 Late_callbacks_after_stop_cannot_resolve_a_released_context 在 Windows runner 上通过反射捕获 CallerContext，Stop 后验证 ResolveContext 返回 null，并直接调用 callback trampoline 验证其被忽略。此测试验证的是迟到回调入口的安全边界，不是实际网络变化事件。
 
-- Run 49076803649：迟到回调注册表实现与回归测试的 Windows/Linux CI（结果待核实）。
+- Run 49076902608（提交 9014d88）：Windows Build 0 warnings/0 errors，Test 26 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/6 skipped/0 failed（Windows 原生通知测试在 Linux 跳过）。新增测试在真实 Windows runner 上验证 Stop 后 route/interface callback 均无法再解析已释放的 CallerContext，直接调用两个 callback trampoline 均被安全忽略；Windows ABI probe 成功，26 条 route/interface metric 关联、2 次 GetBestRoute2 查询成功、default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 仅 baseline。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49076902608。
 
 ## 5. 后续加固与验证
 
