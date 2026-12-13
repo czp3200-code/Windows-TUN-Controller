@@ -3,7 +3,7 @@
 最后核对时间：2026-12-13 UTC
 仓库：czp3200-code/Windows-TUN-Controller
 分支：main
-本次账本更新前 HEAD：f74f4bb4d01024e42972ec851cddfb530f87d111（账本提交后以 main 最新 HEAD 为准）
+本次账本更新前 HEAD：760bdde4b55d5e2aea25ea80ab0202320bc8633f（账本提交后以 main 最新 HEAD 为准）
 
 ## 1. 产品边界（不可越过）
 
@@ -99,6 +99,7 @@ Run 链接：
 - 查询按接口约束，不是全系统唯一 winner；不把路由表候选项与 GetBestRoute2 返回值混为一谈。
 - Run 49066406901、49066711197、49066873218、49067054923：对多个接口查询 loopback 目标时，loopback interface index 1 成功，但 interface index 10/14 返回 ERROR_INVALID_PARAMETER (87)。已记录 LUID、Index、status 和 errorCode；不能擅自解释成 no-route。
 - Run 49067258508：使用 --interface-index 1 后，127.0.0.1 和 ::1 两个 GetBestRoute2 查询均成功；best-route-query coverage=collected。Windows Build/Test/Smoke Test 成功，Linux Build/Test 成功；snapshot SHA-256 1DD5FB43365340D67D3460048094779C0E8C90BA4EEABB3B624EC4C45CCA261A。
+- Run 49069395125：从真实 IPv4 default route 识别接口 index 14，并查询 8.8.8.8，GetBestRoute2 status=collected、errorCode 为空；Windows Test 19 passed/1 skipped，Linux Test 18 passed/2 skipped。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069395125。
 - Run #58：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49067258508
 - ERROR_INVALID_PARAMETER (87) 在非 loopback 接口上的根因仍未解决；不宣称所有接口查询均通过。
 
@@ -133,7 +134,7 @@ Run 链接：
 
 ## 8. 当前未完成项
 
-- GetBestRoute2 已有首轮按接口约束实现；查询结果不是全系统唯一选路。部分非 loopback 接口查询仍返回 ERROR_INVALID_PARAMETER (87)，根因未明。
+- GetBestRoute2 已有按接口约束实现；查询结果不是全系统唯一选路。loopback 目标在非 loopback 接口上返回 ERROR_INVALID_PARAMETER (87)，但外部目标 8.8.8.8 在真实 default-route interface index 14 上成功；不能把 87 直接解释为 no-route，仍需覆盖更多目标/接口组合。
 - NetworkChangeMonitor 已接入 watch 模式和快照差异；有界 watch 启停已通过 CI。route 计时字段误报已修复；真实 route/interface change event 尚未在自然网络变化或第三方 VPN/TUN 启停中验证。
 - WFP 只读枚举。
 - 长期 watch 稳定性、突发/重复通知压力测试和真实网络事件证据；当前 diff 只报告事实差异，不做冲突语义判断。
