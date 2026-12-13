@@ -43,15 +43,21 @@ NetworkSnapshotDiffer 当前比较：
 ## 4. 测试证据
 
 - NetworkChangeMonitorTests：验证 Windows 原生注册、AF_UNSPEC 初始回调、队列唤醒、取消和重复 Start 防护。
-- NetworkSnapshotDifferTests：验证路由/接口 metric 变化、adapter 地址排序稳定、通知信号保留、adapter 增删。
-- Run 49068753888：Windows Build 成功；Windows Test 18 passed / 1 skipped / 0 failed；Linux Test 17 passed / 2 skipped / 0 failed；Windows 2 秒 watch 启动和停止成功，JSONL 有效，记录数 2。
-- CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
+- NetworkSnapshotDifferTests：验证路由/接口 metric 变化、adapter 地址排序稳定、通知信号保留、adapter 增删，以及 route age/lifetime 计时变化不产生配置差异。
+- Run 49068753888：Windows Test 18 passed / 1 skipped；Linux Test 17 passed / 2 skipped；Windows 2 秒 watch 启动和停止成功，JSONL 有效，记录数 2（baseline + diff）。
+- Run 49068926544：日志显示 diff signal count=0、state difference count=26，26 项均为 route changed。调查发现差异比较包含随时间变化的 route age/lifetime 计时元数据，造成无通知的假变化。
+- 修复后 Run 49069139464：排除 AgeSeconds、ValidLifetimeSeconds、PreferredLifetimeSeconds 的状态比较（完整快照仍保留这些值），增加回归测试；Windows Test 19 passed / 1 skipped，Linux Test 18 passed / 2 skipped；2 秒 watch JSONL 只有 1 条 baseline，没有信号和状态差异。snapshot SHA-256：900151ABB535C7046A9D4F45E12C7870DE4C85D1559B4BABCB6D2081766E0AE9。
+- Run 49069395125：增加 default-route GetBestRoute2 验证后再次运行 2 秒 watch；Windows Test 19 passed / 1 skipped，Linux Test 18 passed / 2 skipped；watch JSONL 仍只有 1 条 baseline，无信号/状态差异；snapshot SHA-256：16DB4B2231CD01682B66C8EC9F015D95DCD2BF09B03B6D67D7A30398BC68E6D1。
+- CI：
+  - https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49068753888
+  - https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069139464
+  - https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069395125
 
-当前 CI 只证明 watch 启停、baseline JSONL 和数据结构有效。它没有证明第二条 diff 记录一定由真实 route/interface 变化触发；需检查后续日志中的 signal count 与 state difference count。未人为修改系统网络状态来制造事件。
+当前 CI 证明有界 watch 启停、baseline JSONL、无变化窗口零误报和差异器回归；没有证明真实 route/interface 变化事件已被正确触发和处理。未人为修改系统网络状态来制造事件。
 
 ## 5. 未完成
 
-- 分析 watch smoke 第二条记录的具体信号与差异，区分自然系统事件、收集期间状态变化和其他原因。
+- 在自然发生的真实网络变化、第三方 VPN/TUN 启停场景中验证 route/interface callback 行数据与差异准确性。
 - 在自然发生的真实网络变化、第三方 VPN/TUN 启停场景中验证 route/interface callback 行数据与差异准确性。
 - 验证持续高频事件、重复通知、丢失/合并行为和长时间运行资源稳定性。
 - Windows 10/11 桌面实机验收。
