@@ -1,45 +1,64 @@
 # Windows TUN Controller
 
-独立的 Windows TUN 治理与保护控制器。
+Windows TUN Controller is a read-only Windows network observation and audit tool for managing the system-level effects of third-party TUN/VPN clients.
 
-本项目不提供 VPN、代理节点或网络出口服务。它用于观察、分析和治理第三方 VPN/代理软件启用 TUN 或虚拟网络接口时对 Windows 网络环境造成的影响。
+It is **not** a VPN service, proxy provider, tunnel implementation, or packet-forwarding engine. Third-party VPN software remains responsible for tunnel creation and data transport.
 
-## 当前状态
+## Current implementation
 
-P0-01 正在实施：已建立只读网络适配器、地址、网关和 DNS 配置采集的 .NET 10 原型。IPv4/IPv6 路由表、接口 metric、变化通知和 WFP 清单尚未实现；当前没有任何系统网络修改能力，也没有真实 Windows 验收结论。
+The .NET 10 CLI currently collects:
 
-## 技术栈
+- Network adapters, interface state, addresses, gateways and DNS configuration.
+- IPv4/IPv6 route tables through GetIpForwardTable2.
+- IPv4/IPv6 interface metrics through GetIpInterfaceTable.
+- Route/interface metric association using address family, interface LUID and interface index.
+- Optional GetBestRoute2 queries for explicitly supplied destination addresses. These are interface-constrained queries, not a claim of one global route winner.
 
-- C# / .NET 10 LTS
-- Windows 原生 IP Helper API（后续路由、metric 和变化通知）
-- 第一阶段只读，不安装自有驱动
+The native ABI is currently verified for x64. Unsupported architectures are reported as unsupported rather than parsed using guessed layouts.
 
-选择 .NET 10 LTS 是为了使用仍在支持期内的版本；.NET 8 已于 2026-11-10 结束支持。
+## Safety boundary
 
-## 文档
+The current implementation is read-only:
 
-- [产品边界与技术架构规范 V1.0](docs/PRODUCT-ARCHITECTURE-V1.0.md)
-- [P0-01 实施说明](docs/P0-01-IMPLEMENTATION-NOTES.md)
+- It does not add, delete or modify routes.
+- It does not change DNS or interface configuration.
+- It does not install a TUN or WFP driver.
+- It does not capture or forward third-party tunnel packets.
 
-## 构建与运行
+The tool observes and reports network state; it does not claim to prevent every action performed by third-party drivers, WFP filters or VPN services.
 
-需要安装 .NET 10 SDK，并在 Windows 10/11 上运行采集程序。
+## Build and run
+
+Requires the .NET 10 SDK.
 
 ```powershell
-dotnet build src/WindowsTunController.Audit/WindowsTunController.Audit.csproj
-dotnet test tests/WindowsTunController.Audit.Tests/WindowsTunController.Audit.Tests.csproj
-dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --help
-dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj
-dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --output .\artifacts\snapshot.json
+dotnet build
+dotnet test
+
+# Write a read-only network snapshot
+dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --output .\snapshot.json
+
+# Query best routes to explicit destinations on every matching interface
+dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --best-route 127.0.0.1 --best-route ::1
+
+# Restrict those queries to one interface index
+dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --interface-index 1 --best-route 127.0.0.1 --best-route ::1
 ```
 
-快照包含本机接口地址、网关和 DNS 配置，可能属于敏感网络信息。保存文件应留在可信位置，分享前先检查并脱敏。
+Without --best-route, no GetBestRoute2 query is made. If --best-route is supplied without --interface-index, the tool evaluates the destination separately for each interface in the matching address family. Failed per-interface queries remain visible as errors and can cause a partial coverage status.
 
-## 工程原则
+## Verification status
 
-- 先观察，后干预。
-- 先确认资源所有权，再修改系统状态。
-- 不把检测能力冒充控制能力。
-- 不以历史全局快照覆盖外部合法变化。
-- 所有主动操作必须有授权、审计和验证/回滚机制。
-- 真实 Windows 测试证据优先于设计推断。
+GitHub Actions has verified the native ABI probe, C# Marshal layout contract, read-only route/metric collection, route/interface metric joins, and interface-constrained GetBestRoute2 loopback queries on a Windows Server 2025 x64 runner.
+
+This is not Windows 10/11 desktop acceptance. Real Windows 10/11 hardware and third-party VPN/TUN scenarios remain outstanding.
+
+## Remaining P0 work
+
+- Investigate GetBestRoute2 ERROR_INVALID_PARAMETER results on some non-loopback interfaces.
+- Implement and test network-change notifications and cancellation/lifecycle handling.
+- Add read-only WFP inventory.
+- Add before/after snapshot comparison and stable change tracking.
+- Run the full Windows 10/11 desktop test matrix, including VPN start/stop, forced exit, network switching, DHCP, sleep/resume, IPv4/IPv6 and DNS changes.
+
+Do not move to conflict remediation or active system changes until the read-only P0 acceptance criteria and safety review are complete.
