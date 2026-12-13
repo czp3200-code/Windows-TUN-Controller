@@ -260,6 +260,107 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
+    public void Route_callback_projects_ipv6_native_row_fields_into_event()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+
+        const ulong interfaceLuid = 0x1112131415161718UL;
+        const uint interfaceIndex = 43;
+        var row = new NativeMibIpForwardRow2
+        {
+            InterfaceLuid = new NativeNetLuid { Value = interfaceLuid },
+            InterfaceIndex = interfaceIndex,
+            DestinationPrefix = new NativeIpAddressPrefix
+            {
+                Prefix = NativeNetworkDataCollector.ToSockaddrInet(
+                    System.Net.IPAddress.Parse("2001:db8::")),
+                PrefixLength = 64
+            },
+            NextHop = NativeNetworkDataCollector.ToSockaddrInet(
+                System.Net.IPAddress.Parse("fe80::1"))
+        };
+
+        var rowPointer = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMibIpForwardRow2>());
+        try
+        {
+            Marshal.StructureToPtr(row, rowPointer, fDeleteOld: false);
+            var callback = typeof(NetworkChangeMonitor).GetMethod(
+                "OnRouteChange",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.IsNotNull(callback);
+            callback.Invoke(null, [callerContext, rowPointer, 2]);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(rowPointer);
+        }
+
+        var change = monitor.DrainEvents().Single();
+        Assert.AreEqual("route", change.Source);
+        Assert.AreEqual("ipv6", change.AddressFamily);
+        Assert.AreEqual(interfaceLuid, change.InterfaceLuid);
+        Assert.AreEqual(interfaceIndex, change.InterfaceIndex);
+        Assert.AreEqual("2001:db8::/64", change.DestinationPrefix);
+        Assert.AreEqual("fe80::1", change.NextHop);
+        Assert.AreEqual(0, monitor.CallbackErrorCount);
+
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+
+    [TestMethod]
+    public void Interface_callback_projects_ipv6_identity_fields_into_event()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+
+        const ulong interfaceLuid = 0x1112131415161718UL;
+        const uint interfaceIndex = 43;
+        var rowPointer = Marshal.AllocHGlobal(24);
+        try
+        {
+            Marshal.WriteInt16(rowPointer, 0, (short)IpHelperNativeMethods.AddressFamilyIpv6);
+            Marshal.WriteInt64(rowPointer, 8, unchecked((long)interfaceLuid));
+            Marshal.WriteInt32(rowPointer, 16, unchecked((int)interfaceIndex));
+
+            var callback = typeof(NetworkChangeMonitor).GetMethod(
+                "OnInterfaceChange",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.IsNotNull(callback);
+            callback.Invoke(null, [callerContext, rowPointer, 2]);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(rowPointer);
+        }
+
+        var change = monitor.DrainEvents().Single();
+        Assert.AreEqual("interface", change.Source);
+        Assert.AreEqual("ipv6", change.AddressFamily);
+        Assert.AreEqual(interfaceLuid, change.InterfaceLuid);
+        Assert.AreEqual(interfaceIndex, change.InterfaceIndex);
+        Assert.IsNull(change.DestinationPrefix);
+        Assert.IsNull(change.NextHop);
+        Assert.AreEqual(0, monitor.CallbackErrorCount);
+
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+
+    [TestMethod]
     public void Callback_context_drains_active_leases_and_ignores_late_callbacks()
     {
         if (!OperatingSystem.IsWindows())
