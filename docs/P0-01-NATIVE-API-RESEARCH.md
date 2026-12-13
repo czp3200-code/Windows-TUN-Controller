@@ -225,7 +225,9 @@ Microsoft Learn: https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf
 
 ### 6.3 仍需继续调查
 
-- 对接口 10、14 的 ERROR_INVALID_PARAMETER (87) 尚未找到根因；不能把它们归类成“没有路由”。
+- 对 loopback 目标 127.0.0.1 / ::1，非 loopback 接口 10、14 返回 ERROR_INVALID_PARAMETER (87)；不能把它们归类成“没有路由”。
+- Run 49069395125 进一步验证：从真实 IPv4 默认路由中识别接口 index 14，并在该接口上查询外部目的地址 8.8.8.8，GetBestRoute2 status=collected、无错误码。由此可排除“所有非 loopback 接口调用都失败”的判断；87 与目标地址/接口组合有关，但当前不将其擅自解释为 no-route。
 - 当前成功验证覆盖的是指定 loopback 接口和两个 loopback 目标，不代表其他接口、TUN 接口或真实 VPN 场景已验证。
-- 需在 Windows 10/11 实机及真实第三方 TUN 环境中验证接口 LUID/Index、SourceAddress 选择和接口约束行为。
+- Run 49069395125：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49069395125；Windows Test 19 passed/1 skipped，Linux Test 18 passed/2 skipped；default-route interface index 14 + destination 8.8.8.8 查询成功。
+- 仍需在 Windows 10/11 实机及真实第三方 TUN 环境中验证接口 LUID/Index、SourceAddress 选择和接口约束行为。
 - 仍不能将 per-interface GetBestRoute2 结果描述为全系统唯一选路结果。
