@@ -11,6 +11,7 @@ internal sealed class NetworkChangeMonitor : IDisposable
 
     private static readonly IpHelperNativeMethods.IpForwardChangeCallback RouteCallback = OnRouteChange;
     private static readonly IpHelperNativeMethods.IpInterfaceChangeCallback InterfaceCallback = OnInterfaceChange;
+    private static readonly ConcurrentDictionary<IntPtr, CallbackContext> CallbackContexts = new();
 
     private readonly CallbackContext _context = new();
     private readonly object _lifecycleGate = new();
@@ -51,6 +52,11 @@ internal sealed class NetworkChangeMonitor : IDisposable
 
             try
             {
+                if (!CallbackContexts.TryAdd(callerContext, _context))
+                {
+                    throw new InvalidOperationException("Could not register the notification callback context.");
+                }
+
                 var routeStatus = IpHelperNativeMethods.NotifyRouteChange2(
                     IpHelperNativeMethods.AddressFamilyUnspecified,
                     RouteCallback,
@@ -187,6 +193,10 @@ internal sealed class NetworkChangeMonitor : IDisposable
             {
                 if (Interlocked.Exchange(ref _contextHandleAllocated, 0) == 1)
                 {
+                    // Callback entry resolves through this registry, not GCHandle.FromIntPtr.
+                    // Removing the entry makes late callbacks harmless; callbacks that already
+                    // resolved it retain a strong local reference to the context.
+                    CallbackContexts.TryRemove(GCHandle.ToIntPtr(_contextHandle), out _);
                     _contextHandle.Free();
                 }
 
@@ -329,14 +339,9 @@ internal sealed class NetworkChangeMonitor : IDisposable
             return null;
         }
 
-        try
-        {
-            return GCHandle.FromIntPtr(callerContext).Target as CallbackContext;
-        }
-        catch
-        {
-            return null;
-        }
+        return CallbackContexts.TryGetValue(callerContext, out var context)
+            ? context
+            : null;
     }
 
     private static string GetFamilyName(ushort family) => family switch
