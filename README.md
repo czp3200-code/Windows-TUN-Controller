@@ -44,9 +44,15 @@ dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.c
 
 # Restrict those queries to one interface index
 dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --interface-index 1 --best-route 127.0.0.1 --best-route ::1
+
+# Watch network changes and append baseline/diff JSONL records until Ctrl+C
+ dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --watch --output .\network-watch.jsonl
+
+# Run a bounded watch session (useful for diagnostics and smoke tests)
+ dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj -- --watch --watch-for-seconds 30 --output .\network-watch.jsonl
 ```
 
-Without --best-route, no GetBestRoute2 query is made. If --best-route is supplied without --interface-index, the tool evaluates the destination separately for each interface in the matching address family. Failed per-interface queries remain visible as errors and can cause a partial coverage status.
+Without --best-route, no GetBestRoute2 query is made. If --best-route is supplied without --interface-index, the tool evaluates the destination separately for each interface in the matching address family. Failed per-interface queries remain visible as errors and can cause a partial coverage status. Watch mode registers route/interface notifications, coalesces queued signals, re-collects snapshots outside the native callbacks, and appends a baseline plus JSONL diffs. It does not modify network state.
 
 ## Verification status
 
@@ -57,7 +63,7 @@ This is not Windows 10/11 desktop acceptance. Real Windows 10/11 hardware and th
 ## Remaining P0 work
 
 - Investigate GetBestRoute2 ERROR_INVALID_PARAMETER results on some non-loopback interfaces.
-- Integrate the tested network-change monitor into a long-running watch loop, with event coalescing, snapshot refresh and before/after change tracking; test real naturally occurring events.
+- Validate actual route/interface change callbacks against naturally occurring Windows and third-party VPN/TUN events; current CI smoke verifies bounded watch startup, baseline output and clean cancellation, not a forced network change.
 - Add read-only WFP inventory.
 - Add before/after snapshot comparison and stable change tracking.
 - Run the full Windows 10/11 desktop test matrix, including VPN start/stop, forced exit, network switching, DHCP, sleep/resume, IPv4/IPv6 and DNS changes.
