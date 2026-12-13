@@ -55,4 +55,27 @@ public sealed class NativeNetworkDataCollectorTests
         Assert.IsNull(NativeNetworkDataCollector.ComputeCombinedMetric(uint.MaxValue, 8));
         Assert.IsNull(NativeNetworkDataCollector.ComputeCombinedMetric(12, null));
     }
+    [TestMethod]
+    public void Ipv4_destination_is_projected_to_sockaddr_inet()
+    {
+        var address = System.Net.IPAddress.Parse("192.168.1.1");
+        var native = NativeNetworkDataCollector.ToSockaddrInet(address);
+
+        Assert.AreEqual(IpHelperNativeMethods.AddressFamilyIpv4, native.Family);
+        Assert.AreEqual(0x0101A8C0u, native.AddressOrFlowInfo);
+    }
+
+    [TestMethod]
+    public void Ipv6_destination_is_projected_to_sockaddr_inet()
+    {
+        var address = System.Net.IPAddress.Parse("2001:db8::1");
+        var native = NativeNetworkDataCollector.ToSockaddrInet(address);
+
+        Assert.AreEqual(IpHelperNativeMethods.AddressFamilyIpv6, native.Family);
+        Assert.AreEqual(0xB80D0120u, native.AddressPart0);
+        Assert.AreEqual(0u, native.AddressPart1);
+        Assert.AreEqual(0u, native.AddressPart2);
+        Assert.AreEqual(0x01000000u, native.AddressPart3);
+    }
+
 }
