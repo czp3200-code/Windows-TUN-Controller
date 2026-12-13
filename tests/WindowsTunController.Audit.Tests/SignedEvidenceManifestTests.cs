@@ -548,6 +548,54 @@ public sealed class SignedEvidenceManifestTests
         }
     }
 
+    [TestMethod]
+    public void Independent_high_water_anchor_rejects_a_rolled_back_local_journal()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
+        var journal = Path.Combine(directory, "revocations.jsonl");
+        try
+        {
+            var store = new PersistentEvidenceKeyRevocationStore(journal);
+            store.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T11:00:00Z"));
+            var anchor = new TestHighWaterAnchor(2);
+
+            Assert.IsFalse(EvidenceRevocationAnchorValidation.ValidateAndAdvance(store, anchor));
+            Assert.AreEqual(2L, anchor.ReadSequence());
+            Assert.AreEqual(1L, store.GetHighWaterSequence());
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Independent_high_water_anchor_advances_only_with_compare_and_swap()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
+        var journal = Path.Combine(directory, "revocations.jsonl");
+        try
+        {
+            var store = new PersistentEvidenceKeyRevocationStore(journal);
+            store.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T11:00:00Z"));
+            store.Revoke("key-b", DateTimeOffset.Parse("2026-12-13T11:01:00Z"));
+            var anchor = new TestHighWaterAnchor(1);
+
+            Assert.IsTrue(EvidenceRevocationAnchorValidation.ValidateAndAdvance(store, anchor));
+            Assert.AreEqual(2L, anchor.ReadSequence());
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static byte[] CreateArtifactArchive(byte[] evidence)
     {
         using var stream = new MemoryStream();
@@ -559,6 +607,24 @@ public sealed class SignedEvidenceManifestTests
         }
 
         return stream.ToArray();
+    }
+
+    private sealed class TestHighWaterAnchor(long initialSequence) : IEvidenceRevocationHighWaterAnchor
+    {
+        private long _sequence = initialSequence;
+
+        public long ReadSequence() => Interlocked.Read(ref _sequence);
+
+        public bool TryAdvance(long expectedCurrentSequence, long newSequence)
+        {
+            if (newSequence < expectedCurrentSequence)
+            {
+                return false;
+            }
+
+            return Interlocked.CompareExchange(ref _sequence, newSequence, expectedCurrentSequence)
+                == expectedCurrentSequence;
+        }
     }
 
     private static TrustedEvidenceKeyRegistry CreateRegistry(string keyId, ECDsa key)
