@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using WindowsTunController.Audit.Native;
 
@@ -150,6 +152,42 @@ public sealed class NetworkChangeMonitorTests
             GC.WaitForPendingFinalizers();
             GC.Collect();
         }
+    }
+
+    [TestMethod]
+    public void Late_callback_after_stop_cannot_resolve_a_released_context()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+
+        var handleField = typeof(NetworkChangeMonitor).GetField(
+            "_contextHandle",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.IsNotNull(handleField);
+        var handle = (GCHandle)handleField.GetValue(monitor)!;
+        var callerContext = GCHandle.ToIntPtr(handle);
+
+        var resolveContext = typeof(NetworkChangeMonitor).GetMethod(
+            "ResolveContext",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(resolveContext);
+        Assert.IsNotNull(resolveContext.Invoke(null, [callerContext]));
+
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+        Assert.IsNull(resolveContext.Invoke(null, [callerContext]));
+
+        var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnRouteChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(routeCallback);
+        routeCallback.Invoke(null, [callerContext, IntPtr.Zero, 0]);
+        Assert.AreEqual(0, monitor.CallbackErrorCount);
     }
 
     [TestMethod]
