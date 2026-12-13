@@ -57,6 +57,7 @@ Run 49067944732：
 - Stop 在取消期间继续允许 callback 入队；两项取消成功后移除注册表映射、停止新 lease，再在注册表锁外等待活动 lease 清零，然后释放 GCHandle 和同步对象。这样既不丢弃取消窗口内收到的信号，也不会在 callback 仍使用上下文时释放其资源。
 - 测试 Callback_context_drains_active_leases_and_ignores_late_callbacks 直接调用 route/interface callback trampoline（row pointer 为 null），确认各自各入队一条事件；随后验证活动 lease 阻止 drain 提前完成、lease 释放后 drain 完成，Stop 后两个迟到 callback 都被忽略。此为明确标注的 callback 生命周期注入测试，不是实际网络变化事件。
 - Run #49077969761（提交 9feaa1c）：Windows Build 0 warnings/0 errors，Test 26 passed/1 skipped/0 failed；Linux Build 0 warnings/0 errors，Test 21 passed/6 skipped/0 failed（Windows 原生通知测试在 Linux 跳过）。Windows ABI probe 成功；只读 smoke 验证 26 条 route/interface metric 关联、2 次 GetBestRoute2 成功、IPv4 default-route interface index 14 上 8.8.8.8 查询成功；10 秒 watch 只有 baseline，未观察到真实变化事件。CI：https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49077969761。
+- 历史 CI 诊断：提交 9ff8d49 至 5883819 期间的 runs 49077234776、49077247977、49077521827、49077544763、49077592404、49077716289 均停留在 Test/in_progress，未计为通过。源码复审确认接口 callback 在 ResolveContext 已取得 lease 后又重复获取一次，造成 Stop 无法排空；修复提交 26e3828 后 Run 49077928816 成功，包含显式 route/interface callback lease 平衡测试的 Run 49077969761 也成功。
 
 ## 5. 后续加固与验证
 
