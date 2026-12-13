@@ -84,6 +84,71 @@ public sealed class SignedEvidenceManifestTests
             "windows-2025", "evidence.zip", started, started.AddSeconds(1), "test-key", key));
     }
 
+    [TestMethod]
+    public void Rejects_mutation_of_every_signed_provenance_field()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(key);
+        var mutations = new[]
+        {
+            manifest with { SchemaVersion = 2 },
+            manifest with { Repository = "attacker/repo" },
+            manifest with { CommitSha = new string('c', 40) },
+            manifest with { WorkflowPath = ".github/workflows/untrusted.yml" },
+            manifest with { WorkflowRevision = new string('d', 40) },
+            manifest with { RunId = manifest.RunId + 1 },
+            manifest with { RunAttempt = manifest.RunAttempt + 1 },
+            manifest with { JobIdentity = "untrusted-job" },
+            manifest with { RunnerIdentity = "untrusted-runner" },
+            manifest with { ArtifactName = "replacement.zip" },
+            manifest with { ArtifactLength = manifest.ArtifactLength + 1 },
+            manifest with { ArtifactSha256 = new string('0', 64) },
+            manifest with { CollectionStartedAtUtc = manifest.CollectionStartedAtUtc.AddTicks(1) },
+            manifest with { CollectionEndedAtUtc = manifest.CollectionEndedAtUtc.AddTicks(1) },
+            manifest with { KeyId = "different-key" }
+        };
+
+        foreach (var mutation in mutations)
+        {
+            Assert.IsFalse(mutation.Verify(Artifact, key), $"Accepted mutated manifest: {mutation}");
+        }
+    }
+
+    [TestMethod]
+    public void Rejects_null_or_malformed_deserialized_metadata_without_throwing()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(key);
+        var invalidManifests = new[]
+        {
+            manifest with { Repository = null! },
+            manifest with { CommitSha = null! },
+            manifest with { WorkflowPath = null! },
+            manifest with { WorkflowRevision = null! },
+            manifest with { JobIdentity = null! },
+            manifest with { RunnerIdentity = null! },
+            manifest with { ArtifactName = null! },
+            manifest with { ArtifactSha256 = "not-a-digest" },
+            manifest with { KeyId = null! },
+            manifest with { SignatureBase64 = null! }
+        };
+
+        foreach (var invalidManifest in invalidManifests)
+        {
+            Assert.IsFalse(invalidManifest.Verify(Artifact, key));
+        }
+    }
+
+    [TestMethod]
+    public void Rejects_truncated_and_extended_artifact_bytes()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(key);
+
+        Assert.IsFalse(manifest.Verify(Artifact.AsSpan(1), key));
+        Assert.IsFalse(manifest.Verify(Artifact.Concat(new byte[] { 0x00 }).ToArray(), key));
+    }
+
     private static SignedEvidenceManifest CreateManifest(ECDsa key)
     {
         var started = DateTimeOffset.Parse("2026-12-13T10:00:00Z");
