@@ -361,7 +361,7 @@ public sealed class NetworkChangeMonitorTests
     }
 
     [TestMethod]
-    public void Invalid_native_callback_rows_are_counted_without_escaping_callback_boundary()
+    public void Invalid_route_row_is_counted_and_unknown_interface_family_is_preserved()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -405,8 +405,11 @@ public sealed class NetworkChangeMonitorTests
             Marshal.FreeHGlobal(interfacePointer);
         }
 
-        Assert.AreEqual(2, monitor.CallbackErrorCount);
-        Assert.AreEqual(0, monitor.DrainEvents().Count);
+        Assert.AreEqual(1, monitor.CallbackErrorCount);
+        var events = monitor.DrainEvents();
+        Assert.AreEqual(1, events.Count);
+        Assert.AreEqual("interface", events[0].Source);
+        Assert.AreEqual("unknown:0", events[0].AddressFamily);
 
         var stop = monitor.Stop();
         Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
