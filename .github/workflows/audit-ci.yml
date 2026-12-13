@@ -56,4 +56,17 @@ jobs:
           if (-not ($snapshot.coverage | Where-Object { $_.capability -eq 'network-adapters' -and $_.status -eq 'collected' })) {
             throw 'Network adapter collection capability was not reported as collected.'
           }
+          $routeCoverage = $snapshot.coverage | Where-Object { $_.capability -eq 'ipv4-ipv6-routes' }
+          if (-not $routeCoverage -or $routeCoverage.status -notin @('collected', 'empty')) {
+            throw "Native route collection did not return collected/empty: $($routeCoverage.status)"
+          }
+          foreach ($family in @('ipv4-interface-metrics', 'ipv6-interface-metrics')) {
+            $metricCoverage = $snapshot.coverage | Where-Object { $_.capability -eq $family }
+            if (-not $metricCoverage -or $metricCoverage.status -notin @('collected', 'empty')) {
+              throw "Native interface metric collection failed for $family"
+            }
+          }
+          if ($routeCoverage.status -eq 'collected' -and $snapshot.routes.Count -eq 0) {
+            throw 'Route coverage says collected but the route list is empty.'
+          }
           Get-FileHash -Algorithm SHA256 $snapshotPath | Format-List
