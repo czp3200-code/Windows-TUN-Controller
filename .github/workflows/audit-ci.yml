@@ -30,7 +30,7 @@ jobs:
         run: |
           cl /nologo /std:c++20 /EHsc native/abi-probe/main.cpp /Fe:abi-probe.exe
           if ($LASTEXITCODE -ne 0) { throw 'ABI probe compilation failed.' }
-          .\\abi-probe.exe | Tee-Object -FilePath abi-probe-output.txt
+          .\abi-probe.exe | Tee-Object -FilePath abi-probe-output.txt
           if ($LASTEXITCODE -ne 0) { throw 'ABI probe execution failed.' }
       - name: Upload Windows SDK ABI probe evidence
         if: runner.os == 'Windows'
