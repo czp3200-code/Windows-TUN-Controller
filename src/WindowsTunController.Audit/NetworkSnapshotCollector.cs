@@ -8,7 +8,7 @@ namespace WindowsTunController.Audit;
 
 public sealed class NetworkSnapshotCollector
 {
-    public NetworkSnapshot Collect(IReadOnlyList<IPAddress>? bestRouteDestinations = null)
+    public NetworkSnapshot Collect(IReadOnlyList<IPAddress>? bestRouteDestinations = null, uint? bestRouteInterfaceIndex = null)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -42,7 +42,7 @@ public sealed class NetworkSnapshotCollector
             }
         }
 
-        var nativeData = new NativeNetworkDataCollector().Collect(bestRouteDestinations);
+        var nativeData = new NativeNetworkDataCollector().Collect(bestRouteDestinations, bestRouteInterfaceIndex);
 
         return new NetworkSnapshot(
             SchemaVersion: 1,
