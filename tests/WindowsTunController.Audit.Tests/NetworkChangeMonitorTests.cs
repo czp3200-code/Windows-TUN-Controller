@@ -576,7 +576,14 @@ public sealed class NetworkChangeMonitorTests
         for (var index = 0; index < 128; index++)
         {
             var callback = index % 2 == 0 ? routeCallback : interfaceCallback;
-            callback.Invoke(null, [callerContext, IntPtr.Zero, 2]);
+            if (index % 2 == 0)
+            {
+                InvokeRouteCallback(callback, callerContext, 2);
+            }
+            else
+            {
+                InvokeInterfaceCallback(callback, callerContext, 2);
+            }
         }
 
         Assert.IsTrue(monitor.WaitForChange(TimeSpan.Zero));
@@ -588,7 +595,7 @@ public sealed class NetworkChangeMonitorTests
         Assert.AreEqual(64, events.Count(item => item.Source == "route"));
         Assert.AreEqual(64, events.Count(item => item.Source == "interface"));
         Assert.IsTrue(events.All(item => !item.IsInitialNotification));
-        Assert.IsTrue(events.All(item => item.AddressFamily is null));
+        Assert.IsTrue(events.All(item => item.AddressFamily == "ipv4"));
         Assert.AreEqual(0, monitor.CallbackErrorCount);
 
         var stop = monitor.Stop();
@@ -615,8 +622,8 @@ public sealed class NetworkChangeMonitorTests
         Assert.IsNotNull(routeCallback);
         Assert.IsNotNull(interfaceCallback);
 
-        routeCallback.Invoke(null, [callerContext, IntPtr.Zero, 2]);
-        interfaceCallback.Invoke(null, [callerContext, IntPtr.Zero, 2]);
+        InvokeRouteCallback(routeCallback, callerContext, 2);
+        InvokeInterfaceCallback(interfaceCallback, callerContext, 2);
         Assert.AreEqual(2, monitor.DrainEvents().Count);
 
         using var startGate = new ManualResetEventSlim(false);
@@ -624,8 +631,14 @@ public sealed class NetworkChangeMonitorTests
             .Select(index => Task.Run(() =>
             {
                 startGate.Wait();
-                var callback = index % 2 == 0 ? routeCallback : interfaceCallback;
-                callback.Invoke(null, [callerContext, IntPtr.Zero, 2]);
+                if (index % 2 == 0)
+                {
+                    InvokeRouteCallback(routeCallback, callerContext, 2);
+                }
+                else
+                {
+                    InvokeInterfaceCallback(interfaceCallback, callerContext, 2);
+                }
             }))
             .ToArray();
         var stopTasks = Enumerable.Range(0, 4)
@@ -737,8 +750,8 @@ public sealed class NetworkChangeMonitorTests
             BindingFlags.Static | BindingFlags.NonPublic);
         Assert.IsNotNull(routeCallback);
         Assert.IsNotNull(interfaceCallback);
-        routeCallback.Invoke(null, [callerContext, IntPtr.Zero, 0]);
-        interfaceCallback.Invoke(null, [callerContext, IntPtr.Zero, 0]);
+        InvokeRouteCallback(routeCallback, callerContext, 0);
+        InvokeInterfaceCallback(interfaceCallback, callerContext, 0);
         var callbackEvents = monitor.DrainEvents();
         Assert.AreEqual(2, callbackEvents.Count);
         Assert.AreEqual(1, callbackEvents.Count(item => item.Source == "route"));
@@ -817,6 +830,76 @@ public sealed class NetworkChangeMonitorTests
         var stop = monitor.Stop();
         Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
     }
+    [TestMethod]
+    public void Non_initial_callbacks_with_null_rows_are_counted_and_not_enqueued()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Native IP Helper notification registration requires Windows.");
+        }
+
+        using var monitor = new NetworkChangeMonitor();
+        monitor.Start();
+        var callerContext = GetCallerContext(monitor);
+        var routeCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnRouteChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        var interfaceCallback = typeof(NetworkChangeMonitor).GetMethod(
+            "OnInterfaceChange",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(routeCallback);
+        Assert.IsNotNull(interfaceCallback);
+
+        routeCallback.Invoke(null, [callerContext, IntPtr.Zero, 2]);
+        interfaceCallback.Invoke(null, [callerContext, IntPtr.Zero, 2]);
+
+        Assert.AreEqual(2, monitor.CallbackErrorCount);
+        Assert.AreEqual(0, monitor.DrainEvents().Count);
+        var stop = monitor.Stop();
+        Assert.IsTrue(stop.IsStopped, stop.ErrorMessage);
+    }
+
+    private static void InvokeRouteCallback(MethodInfo callback, IntPtr callerContext, int notificationType)
+    {
+        var row = new NativeMibIpForwardRow2
+        {
+            InterfaceLuid = new NativeNetLuid { Value = 0x0102030405060708UL },
+            InterfaceIndex = 42,
+            DestinationPrefix = new NativeIpAddressPrefix
+            {
+                Prefix = NativeNetworkDataCollector.ToSockaddrInet(System.Net.IPAddress.Parse("203.0.113.0")),
+                PrefixLength = 24
+            },
+            NextHop = NativeNetworkDataCollector.ToSockaddrInet(System.Net.IPAddress.Parse("192.0.2.1"))
+        };
+        var pointer = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMibIpForwardRow2>());
+        try
+        {
+            Marshal.StructureToPtr(row, pointer, fDeleteOld: false);
+            callback.Invoke(null, [callerContext, pointer, notificationType]);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pointer);
+        }
+    }
+
+    private static void InvokeInterfaceCallback(MethodInfo callback, IntPtr callerContext, int notificationType)
+    {
+        var pointer = Marshal.AllocHGlobal(24);
+        try
+        {
+            Marshal.WriteInt16(pointer, 0, (short)IpHelperNativeMethods.AddressFamilyIpv4);
+            Marshal.WriteInt64(pointer, 8, 0x0102030405060708L);
+            Marshal.WriteInt32(pointer, 16, 42);
+            callback.Invoke(null, [callerContext, pointer, notificationType]);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pointer);
+        }
+    }
+
     private static IntPtr GetCallerContext(NetworkChangeMonitor monitor)
     {
         var handleField = typeof(NetworkChangeMonitor).GetField(
