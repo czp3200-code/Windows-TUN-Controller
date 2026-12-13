@@ -227,9 +227,7 @@ internal sealed class NativeNetworkDataCollector
                         (family, row.InterfaceLuid.Value, row.InterfaceIndex),
                         out var interfaceMetric);
 
-                    ulong? combinedMetric = row.Metric == uint.MaxValue || interfaceMetric is null
-                        ? null
-                        : (ulong)row.Metric + interfaceMetric.Metric;
+                    ulong? combinedMetric = ComputeCombinedMetric(row.Metric, interfaceMetric?.Metric);
 
                     rows.Add(new IpRouteSnapshot(
                         familyName,
@@ -273,7 +271,7 @@ internal sealed class NativeNetworkDataCollector
         }
     }
 
-    private static IPAddress ToIpAddress(NativeSockaddrInet address)
+    internal static IPAddress ToIpAddress(NativeSockaddrInet address)
     {
         switch (address.Family)
         {
@@ -296,6 +294,11 @@ internal sealed class NativeNetworkDataCollector
                 throw new InvalidDataException($"Unsupported native address family: {address.Family}.");
         }
     }
+
+    internal static ulong? ComputeCombinedMetric(uint routeMetricOffset, uint? interfaceMetric) =>
+        routeMetricOffset == uint.MaxValue || interfaceMetric is null
+            ? null
+            : (ulong)routeMetricOffset + interfaceMetric.Value;
 
     private static string GetFamilyName(ushort family) => family switch
     {
