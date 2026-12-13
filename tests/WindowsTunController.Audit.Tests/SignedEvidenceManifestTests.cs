@@ -149,6 +149,80 @@ public sealed class SignedEvidenceManifestTests
         Assert.IsFalse(manifest.Verify(Artifact.Concat(new byte[] { 0x00 }).ToArray(), key));
     }
 
+    [TestMethod]
+    public void Verifies_manifest_through_verifier_controlled_key_registry()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(key);
+        var registry = CreateRegistry("test-key", key);
+
+        Assert.IsTrue(manifest.Verify(Artifact, registry));
+    }
+
+    [TestMethod]
+    public void Rejects_unknown_key_identifier_in_trusted_registry()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(key) with { KeyId = "unregistered-key" };
+        var registry = CreateRegistry("test-key", key);
+
+        Assert.IsFalse(manifest.Verify(Artifact, registry));
+    }
+
+    [TestMethod]
+    public void Rejects_public_key_replacement_for_existing_key_identifier()
+    {
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var replacement = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var manifest = CreateManifest(signer);
+        var registry = CreateRegistry("test-key", replacement);
+
+        Assert.IsFalse(manifest.Verify(Artifact, registry));
+    }
+
+    [TestMethod]
+    public void Rejects_registry_key_whose_spki_does_not_match_pinned_fingerprint()
+    {
+        using var pinned = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var substituted = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var pinnedFingerprint = Convert.ToHexString(SHA256.HashData(pinned.ExportSubjectPublicKeyInfo()));
+        var substitutedSpki = Convert.ToBase64String(substituted.ExportSubjectPublicKeyInfo());
+
+        Assert.ThrowsException<ArgumentException>(() => new TrustedEvidenceKeyRegistry(
+            new[]
+            {
+                new TrustedEvidencePublicKey("test-key", substitutedSpki, pinnedFingerprint)
+            }));
+    }
+
+    [TestMethod]
+    public void Rejects_duplicate_key_identifiers_in_trusted_registry()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var spki = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Convert.FromBase64String(spki)));
+        var duplicateEntries = new[]
+        {
+            new TrustedEvidencePublicKey("test-key", spki, fingerprint),
+            new TrustedEvidencePublicKey("test-key", spki, fingerprint)
+        };
+
+        Assert.ThrowsException<ArgumentException>(() => new TrustedEvidenceKeyRegistry(duplicateEntries));
+    }
+
+    private static TrustedEvidenceKeyRegistry CreateRegistry(string keyId, ECDsa key)
+    {
+        var spki = key.ExportSubjectPublicKeyInfo();
+        return new TrustedEvidenceKeyRegistry(
+            new[]
+            {
+                new TrustedEvidencePublicKey(
+                    keyId,
+                    Convert.ToBase64String(spki),
+                    Convert.ToHexString(SHA256.HashData(spki)))
+            });
+    }
+
     private static SignedEvidenceManifest CreateManifest(ECDsa key)
     {
         var started = DateTimeOffset.Parse("2026-12-13T10:00:00Z");
