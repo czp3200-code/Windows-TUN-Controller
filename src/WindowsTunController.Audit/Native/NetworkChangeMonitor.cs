@@ -359,7 +359,8 @@ internal sealed class NetworkChangeMonitor : IDisposable
         internal void ConfigureInitialNotifications(bool requested)
         {
             Volatile.Write(ref _initialNotificationsRequested, requested ? 1 : 0);
-            Volatile.Write(ref _initialNotificationsRemaining, requested ? 2 : 0);
+            // AF_UNSPEC produces one initial callback for each of IPv4 and IPv6 per registration.
+            Volatile.Write(ref _initialNotificationsRemaining, requested ? 4 : 0);
         }
 
         internal bool WaitForInitialNotifications(TimeSpan timeout) =>
