@@ -36,9 +36,9 @@ public sealed class NetworkChangeMonitorTests
         var events = monitor.DrainEvents();
         var initialEvents = events.Where(item => item.IsInitialNotification).ToArray();
 
-        Assert.AreEqual(2, initialEvents.Length, "Expected one initial callback for each registration.");
-        Assert.AreEqual(1, initialEvents.Count(item => item.Source == "route"));
-        Assert.AreEqual(1, initialEvents.Count(item => item.Source == "interface"));
+        Assert.AreEqual(4, initialEvents.Length, "Expected one initial callback per address family for each registration.");
+        Assert.AreEqual(2, initialEvents.Count(item => item.Source == "route"));
+        Assert.AreEqual(2, initialEvents.Count(item => item.Source == "interface"));
         Assert.IsTrue(initialEvents.All(item => item.NotificationType == 3));
         Assert.AreEqual(0, monitor.CallbackErrorCount);
 
