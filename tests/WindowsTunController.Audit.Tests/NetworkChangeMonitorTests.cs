@@ -166,7 +166,7 @@ public sealed class NetworkChangeMonitorTests
         monitor.Start();
         var callerContext = GetCallerContext(monitor);
 
-        const ulong interfaceLuid = 0x0102030405060708;
+        const ulong interfaceLuid = 0x0102030405060708UL;
         const uint interfaceIndex = 42;
         var row = new NativeMibIpForwardRow2
         {
@@ -224,12 +224,12 @@ public sealed class NetworkChangeMonitorTests
         monitor.Start();
         var callerContext = GetCallerContext(monitor);
 
-        const ulong interfaceLuid = 0x0102030405060708;
+        const ulong interfaceLuid = 0x0102030405060708UL;
         const uint interfaceIndex = 42;
         var rowPointer = Marshal.AllocHGlobal(24);
         try
         {
-            Marshal.WriteInt16(rowPointer, 0, IpHelperNativeMethods.AddressFamilyIpv4);
+            Marshal.WriteInt16(rowPointer, 0, (short)IpHelperNativeMethods.AddressFamilyIpv4);
             Marshal.WriteInt64(rowPointer, 8, unchecked((long)interfaceLuid));
             Marshal.WriteInt32(rowPointer, 16, unchecked((int)interfaceIndex));
 
