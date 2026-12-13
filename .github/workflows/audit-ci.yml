@@ -160,3 +160,14 @@ jobs:
           'GetBestRoute2 per-interface records:'
           $snapshot.bestRouteQueries | Select-Object destinationAddress, interfaceLuid, interfaceIndex, selectionScope, status, errorCode | Format-Table -AutoSize
           Get-FileHash -Algorithm SHA256 $snapshotPath | Format-List
+
+          $watchPath = Join-Path $env:RUNNER_TEMP 'windows-tun-controller-watch.jsonl'
+          dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --watch --watch-for-seconds 2 --output $watchPath
+          $watchLines = @(Get-Content $watchPath)
+          if ($watchLines.Count -lt 1) { throw 'Watch mode did not write its baseline record.' }
+          $watchRecords = @($watchLines | ForEach-Object { $_ | ConvertFrom-Json })
+          if ($watchRecords[0].type -ne 'baseline') { throw 'The first watch JSONL record is not a baseline.' }
+          foreach ($record in $watchRecords) {
+            if ($record.type -notin @('baseline', 'diff')) { throw "Unknown watch record type: $($record.type)" }
+          }
+          "Watch JSONL records: $($watchRecords.Count)"
