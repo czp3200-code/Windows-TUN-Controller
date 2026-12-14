@@ -214,7 +214,8 @@ BEGIN
 
     IF coalesce(cardinality(p_approval_refs), 0) > 64
        OR cardinality(p_approval_refs) <> (
-           SELECT count(DISTINCT reference) FROM unnest(coalesce(p_approval_refs, ARRAY[]::text[])) AS reference
+           SELECT count(DISTINCT approval_ref)
+             FROM unnest(coalesce(p_approval_refs, ARRAY[]::text[])) AS refs(approval_ref)
        )
     THEN
         RAISE EXCEPTION 'invalid or duplicate authorization references'
@@ -258,6 +259,12 @@ BEGIN
 
     IF FOUND THEN
         IF v_existing.request_digest <> v_request_digest THEN
+            INSERT INTO revocation.security_audit
+                (scope_id, operation_id, principal_id, action, outcome, detail_code, occurred_at)
+            VALUES
+                (p_scope_id, p_operation_id, p_principal_id, 'revoke-key', 'conflict',
+                 'operation-id-reused-with-different-request', clock_timestamp());
+
             RETURN QUERY SELECT 'idempotency-conflict', NULL::bigint, NULL::bytea,
                                 NULL::uuid, 'operation-id-reused-with-different-request', true;
             RETURN;
