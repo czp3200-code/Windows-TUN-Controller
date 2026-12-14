@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Numerics;
 using System.Text;
 
 namespace WindowsTunController.Audit.Evidence;
@@ -40,6 +41,9 @@ public sealed record EvidenceRevocationReceiptV1(
 /// </summary>
 public sealed class EvidenceRevocationProviderTrustV1
 {
+    private static readonly BigInteger P256Order = BigInteger.Parse(
+        "FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551",
+        System.Globalization.NumberStyles.HexNumber);
     private readonly string _providerId;
     private readonly Dictionary<string, byte[]> _publicKeys;
     private readonly HashSet<string> _revokedKeyIds;
@@ -98,6 +102,7 @@ public sealed class EvidenceRevocationProviderTrustV1
             checkpoint.IssuedAtUnixMs < 0 ||
             checkpoint.ExpiresAtUnixMs <= checkpoint.IssuedAtUnixMs ||
             string.IsNullOrWhiteSpace(checkpoint.SigningKeyId) ||
+            string.IsNullOrWhiteSpace(checkpoint.Signature) ||
             !TryGetTrustedKey(checkpoint.SigningKeyId, out var publicKey))
         {
             return false;
@@ -122,10 +127,21 @@ public sealed class EvidenceRevocationProviderTrustV1
             return false;
         }
 
-        return VerifySignature(
-            publicKey,
-            EvidenceRevocationProviderProtocolV1.CreateCheckpointSignaturePayload(checkpoint),
-            checkpoint.Signature);
+        try
+        {
+            return VerifySignature(
+                publicKey,
+                EvidenceRevocationProviderProtocolV1.CreateCheckpointSignaturePayload(checkpoint),
+                checkpoint.Signature);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
     }
 
     public bool VerifyReceipt(
@@ -145,13 +161,15 @@ public sealed class EvidenceRevocationProviderTrustV1
             receipt.PriorSequence != expectedPriorSequence ||
             !string.Equals(receipt.PriorHistoryHash, expectedPriorHistoryHash, StringComparison.Ordinal) ||
             !IsLowerHex(receipt.PriorHistoryHash, 64) ||
-            receipt.ResultSequence != checked(receipt.PriorSequence + 1) ||
+            receipt.PriorSequence == long.MaxValue ||
+            receipt.ResultSequence != receipt.PriorSequence + 1 ||
             !IsLowerHex(receipt.ResultHistoryHash, 64) ||
             receipt.CommitTimeUnixMs < 0 ||
             string.IsNullOrWhiteSpace(receipt.EventId) ||
             string.IsNullOrWhiteSpace(receipt.PolicyVersion) ||
             string.IsNullOrWhiteSpace(receipt.DecisionId) ||
             string.IsNullOrWhiteSpace(receipt.SigningKeyId) ||
+            string.IsNullOrWhiteSpace(receipt.Signature) ||
             !TryGetTrustedKey(receipt.SigningKeyId, out var publicKey))
         {
             return false;
@@ -167,10 +185,21 @@ public sealed class EvidenceRevocationProviderTrustV1
             return false;
         }
 
-        return VerifySignature(
-            publicKey,
-            EvidenceRevocationProviderProtocolV1.CreateReceiptSignaturePayload(receipt),
-            receipt.Signature);
+        try
+        {
+            return VerifySignature(
+                publicKey,
+                EvidenceRevocationProviderProtocolV1.CreateReceiptSignaturePayload(receipt),
+                receipt.Signature);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
     }
 
     private bool TryGetTrustedKey(string keyId, out byte[] publicKey)
@@ -214,6 +243,14 @@ public sealed class EvidenceRevocationProviderTrustV1
                 return false;
             }
 
+            var r = new BigInteger(signature.AsSpan(0, 32), isUnsigned: true, isBigEndian: true);
+            var s = new BigInteger(signature.AsSpan(32, 32), isUnsigned: true, isBigEndian: true);
+            if (r <= BigInteger.Zero || r >= P256Order ||
+                s <= BigInteger.Zero || s > P256Order / 2)
+            {
+                return false;
+            }
+
             using var key = ImportPublicKey(subjectPublicKeyInfo);
             return key.VerifyData(
                 payload,
@@ -252,7 +289,8 @@ public static partial class EvidenceRevocationProviderProtocolV1
             value.IssuedAtUnixMs < 0 ||
             value.ExpiresAtUnixMs < 0 ||
             value.ExpiresAtUnixMs <= value.IssuedAtUnixMs ||
-            !IsProtocolHash(value.HistoryHash))
+            !IsProtocolHash(value.HistoryHash) ||
+            string.IsNullOrWhiteSpace(value.SigningKeyId))
         {
             throw new ArgumentException("Invalid protocol-v1 checkpoint fields.", nameof(value));
         }
@@ -280,7 +318,12 @@ public static partial class EvidenceRevocationProviderProtocolV1
             value.CommitTimeUnixMs < 0 ||
             !IsProtocolHash(value.EventDigest) ||
             !IsProtocolHash(value.PriorHistoryHash) ||
-            !IsProtocolHash(value.ResultHistoryHash))
+            !IsProtocolHash(value.ResultHistoryHash) ||
+            !IsProtocolIdentifier(value.OperationId) ||
+            !IsProtocolIdentifier(value.EventId) ||
+            !IsProtocolIdentifier(value.PolicyVersion) ||
+            !IsProtocolIdentifier(value.DecisionId) ||
+            !IsProtocolIdentifier(value.SigningKeyId))
         {
             throw new ArgumentException("Invalid protocol-v1 receipt fields.", nameof(value));
         }
@@ -303,6 +346,10 @@ public static partial class EvidenceRevocationProviderProtocolV1
         WriteProtocolString(stream, value.SigningKeyId);
         return stream.ToArray();
     }
+
+    private static bool IsProtocolIdentifier(string? value) =>
+        value is { Length: > 0 and <= 1024 } &&
+        value.All(character => character != '\0' && character <= 0x7f);
 
     private static bool IsProtocolHash(string? value) =>
         value is { Length: 64 } &&
