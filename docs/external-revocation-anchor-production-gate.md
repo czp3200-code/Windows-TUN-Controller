@@ -1,0 +1,71 @@
+# External Revocation Anchor: Production Integration Gate
+
+Status: design/audit gate only. This document does not implement or claim a production external anchor.
+
+Baseline: `b9de6165fe6e74c91def57c7b4f5e780947f5b89`.
+
+## Finding
+
+The current `EvidenceRevocationAnchorValidation.ValidateAndAdvance` accepts a local journal whose sequence is ahead of the anchor and attempts to promote the anchor using the local sequence and hash.
+
+Compare-and-swap protects the anchor from concurrent stale writes, but it does not establish that the proposed local suffix represents authorized revocation events. A privileged local attacker who can rewrite the journal and invoke the promotion path may be able to submit a fabricated higher sequence/hash and make that state the new anchor. A monotonic counter alone does not solve this authorization problem.
+
+Therefore, **local-ahead must not be treated as proof of legitimate progress**. Recovery/validation must never promote the anchor merely because the local journal is internally hash-consistent.
+
+## Required authority model
+
+The external anchor is authoritative for the accepted revocation history. The local JSONL journal is a cache/materialized copy, not an authority.
+
+A production provider must supply all of the following:
+
+1. A state read returning a non-negative sequence, canonical journal hash, provider identity, and a verifiable version/ETag or signed checkpoint.
+2. An atomic append/advance operation bound to the exact expected prior sequence AND prior hash.
+3. Authorization of each proposed revocation event independent of the local journal. The provider must not accept arbitrary sequence/hash promotion from a caller that only has local journal access.
+4. Idempotency for retries after a timeout or crash, with a stable operation ID and a durable result.
+5. An immutable or independently protected event history sufficient to reconstruct the accepted journal after local rollback or corruption.
+6. A trust boundary separate from the local journal's storage and backup/restore domain. Provider credentials must not be recoverable by restoring the journal directory.
+
+The provider must authenticate the caller and enforce least privilege. If a compromised local process can freely invoke an unrestricted provider advance API using the same authority, the external service is not an independent trust anchor for that threat model.
+
+## Safe state transition
+
+For local state L and authoritative anchor A:
+
+- **L == A** (same sequence and hash): accept the journal as synchronized.
+- **L.sequence < A.sequence**: reject the local journal as rolled back; reconstruct from the provider's authoritative event history or fail closed.
+- **L.sequence == A.sequence but hashes differ**: reject as substitution/tampering; do not repair by choosing either local hash.
+- **L.sequence > A.sequence**: quarantine the local suffix. Do not advance A from local data. Reconcile each event against provider-authorized append records; otherwise fail closed and rebuild from A.
+
+A legitimate new revocation must follow an explicit authorized append protocol: authenticate the revocation request, submit its canonical event with expected prior state and idempotency key to the authoritative provider, obtain a durable provider receipt/checkpoint, and then update/rebuild the local mirror. Crash recovery queries the provider by operation ID and replays its authoritative result. It must not infer success from a locally appended record.
+
+## Concurrency and failure semantics
+
+- Provider compare-and-append must be atomic across clients and compare both sequence and hash.
+- A stale expected sequence or hash must fail without changing provider state.
+- Duplicate operation IDs with identical payloads return the original result; reuse with a different payload is rejected.
+- Provider unavailability, authentication failure, malformed checkpoint, unknown provider identity, or unverifiable receipt fails closed for evidence verification and key acceptance.
+- A timeout after submission is an unknown outcome, not a failed or successful revocation. Resolve it by querying the same idempotency key.
+- Never roll the anchor backward, even during restore, migration, key rotation, or disaster recovery.
+
+## Required adversarial tests before production integration
+
+1. Fabricated local suffix: start from anchor (N,H), replace local journal with a validly recomputed (N+1,H') record, and prove startup does not advance the anchor.
+2. Local suffix with a real-looking revoked key ID but no provider authorization is rejected.
+3. Same sequence/different hash is rejected without provider mutation.
+4. Local rollback behind the anchor is rejected and only provider history can rebuild it.
+5. Concurrent append requests with the same expected (N,H): exactly one distinct event wins; the loser reloads authoritative state and retries only with explicit authorization.
+6. Duplicate idempotency key/same payload is stable; same key/different payload is rejected.
+7. Crash at every boundary: before provider submit, after provider commit but before response, after response but before local write, and during local replay.
+8. Provider credential loss/rotation and revoked caller credentials fail closed.
+9. Restoring an old local backup cannot restore provider state or credentials.
+10. Provider checkpoint signature, identity, sequence, hash, and event history tampering are rejected.
+
+## Acceptance boundary
+
+This gate is complete only when a concrete provider and its threat model are selected, an implementation is integrated, credentials are isolated from the local journal domain, and the adversarial tests run against the real provider or a contract-faithful isolated test environment.
+
+Until then:
+- the in-memory high-water test double remains test-only;
+- the local hash chain remains corruption evidence, not privileged-attacker anti-rollback;
+- production external anchoring remains NOT IMPLEMENTED;
+- production certification remains HOLD / UNKNOWN.
