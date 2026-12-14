@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -121,6 +122,122 @@ public sealed class SignedEvidenceManifestTests
             EvidenceRevocationProviderProtocolV1.ComputeEventDigest(valid with { EventSequence = 9 }));
         Assert.ThrowsException<ArgumentException>(() =>
             EvidenceRevocationProviderProtocolV1.ComputeEventDigest(valid with { ProviderId = "provider.\u00e9" }));
+    }
+
+    [TestMethod]
+    public void Provider_checkpoint_signature_is_pinned_fresh_scoped_and_revocation_aware()
+    {
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var now = DateTimeOffset.UtcNow;
+        var unsigned = new EvidenceRevocationCheckpointV1(
+            1, "provider.test", "repo:owner/name", 7, new string('1', 64),
+            "checkpoint-7", now.AddSeconds(-5).ToUnixTimeMilliseconds(),
+            now.AddMinutes(5).ToUnixTimeMilliseconds(), "provider-key-1", string.Empty);
+        var signature = SignLowS(signer,
+            EvidenceRevocationProviderProtocolV1.CreateCheckpointSignaturePayload(unsigned));
+        var checkpoint = unsigned with { Signature = Convert.ToBase64String(signature) };
+        var trust = new EvidenceRevocationProviderTrustV1(
+            "provider.test",
+            new Dictionary<string, byte[]> { ["provider-key-1"] = signer.ExportSubjectPublicKeyInfo() });
+
+        Assert.IsTrue(trust.VerifyCheckpoint(
+            checkpoint, "repo:owner/name", now, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10)));
+        Assert.IsFalse(trust.VerifyCheckpoint(
+            checkpoint with { ScopeId = "repo:attacker/other" },
+            "repo:owner/name", now, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10)));
+        Assert.IsFalse(trust.VerifyCheckpoint(
+            checkpoint with { ProviderId = "attacker.provider" },
+            "repo:owner/name", now, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10)));
+        Assert.IsFalse(trust.VerifyCheckpoint(
+            checkpoint with { HistoryHash = new string('2', 64) },
+            "repo:owner/name", now, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10)));
+        Assert.IsFalse(trust.VerifyCheckpoint(
+            checkpoint with { Signature = Convert.ToBase64String(new byte[64]) },
+            "repo:owner/name", now, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10)));
+
+        var expired = unsigned with
+        {
+            IssuedAtUnixMs = now.AddMinutes(-2).ToUnixTimeMilliseconds(),
+            ExpiresAtUnixMs = now.AddMinutes(-1).ToUnixTimeMilliseconds()
+        };
+        expired = expired with
+        {
+            Signature = Convert.ToBase64String(SignLowS(
+                signer, EvidenceRevocationProviderProtocolV1.CreateCheckpointSignaturePayload(expired)))
+        };
+        Assert.IsFalse(trust.VerifyCheckpoint(
+            expired, "repo:owner/name", now, TimeSpan.Zero, TimeSpan.FromMinutes(5)));
+
+        var revokedTrust = new EvidenceRevocationProviderTrustV1(
+            "provider.test",
+            new Dictionary<string, byte[]> { ["provider-key-1"] = signer.ExportSubjectPublicKeyInfo() },
+            new[] { "provider-key-1" });
+        Assert.IsFalse(revokedTrust.VerifyCheckpoint(
+            checkpoint, "repo:owner/name", now, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10)));
+    }
+
+    [TestMethod]
+    public void Provider_receipt_signature_binds_operation_checkpoint_event_and_key_status()
+    {
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        const string providerId = "provider.test";
+        const string scopeId = "repo:owner/name";
+        const string operationId = "00112233445566778899aabbccddeeff";
+        var priorHash = Convert.ToHexString(
+            EvidenceRevocationProviderProtocolV1.ComputeGenesisHash(providerId, scopeId)).ToLowerInvariant();
+        var eventDigest = "b12f4cac201e8c86712a2f3701a0e450c1bb12ce5254e4531e7709a277918cab";
+        var resultHash = Convert.ToHexString(
+            EvidenceRevocationProviderProtocolV1.ComputeHistoryHash(
+                priorHash, Convert.FromHexString(eventDigest))).ToLowerInvariant();
+        var unsigned = new EvidenceRevocationReceiptV1(
+            1, providerId, scopeId, operationId, eventDigest, 0, priorHash, 1,
+            resultHash, "event-1", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            "policy-v1", "decision-1", "provider-key-1", string.Empty);
+        var signature = SignLowS(signer,
+            EvidenceRevocationProviderProtocolV1.CreateReceiptSignaturePayload(unsigned));
+        var receipt = unsigned with { Signature = Convert.ToBase64String(signature) };
+        var publicKey = signer.ExportSubjectPublicKeyInfo();
+        var trust = new EvidenceRevocationProviderTrustV1(
+            providerId, new Dictionary<string, byte[]> { ["provider-key-1"] = publicKey });
+
+        Assert.IsTrue(trust.VerifyReceipt(receipt, scopeId, operationId, 0, priorHash));
+        Assert.IsFalse(trust.VerifyReceipt(
+            receipt with { ResultHistoryHash = new string('2', 64) },
+            scopeId, operationId, 0, priorHash));
+        Assert.IsFalse(trust.VerifyReceipt(
+            receipt with { OperationId = "ffeeddccbbaa99887766554433221100" },
+            scopeId, operationId, 0, priorHash));
+        Assert.IsFalse(trust.VerifyReceipt(
+            receipt with { ProviderId = "attacker.provider" },
+            scopeId, operationId, 0, priorHash));
+        Assert.IsFalse(trust.VerifyReceipt(
+            receipt with { Signature = Convert.ToBase64String(new byte[64]) },
+            scopeId, operationId, 0, priorHash));
+
+        var revokedTrust = new EvidenceRevocationProviderTrustV1(
+            providerId, new Dictionary<string, byte[]> { ["provider-key-1"] = publicKey },
+            new[] { "provider-key-1" });
+        Assert.IsFalse(revokedTrust.VerifyReceipt(receipt, scopeId, operationId, 0, priorHash));
+    }
+
+    private static byte[] SignLowS(ECDsa signer, byte[] payload)
+    {
+        var signature = signer.SignData(
+            payload, HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        var order = new BigInteger(
+            Convert.FromHexString("0FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551"),
+            isUnsigned: true, isBigEndian: true);
+        var s = new BigInteger(signature.AsSpan(32, 32), isUnsigned: true, isBigEndian: true);
+        if (s > order / 2)
+        {
+            s = order - s;
+            var encoded = s.ToByteArray(isUnsigned: true, isBigEndian: true);
+            Array.Clear(signature, 32, 32);
+            encoded.CopyTo(signature, 64 - encoded.Length);
+        }
+
+        return signature;
     }
 
     [TestMethod]
