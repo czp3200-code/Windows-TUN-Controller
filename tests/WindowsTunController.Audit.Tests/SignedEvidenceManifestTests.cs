@@ -15,6 +15,48 @@ public sealed class SignedEvidenceManifestTests
         "{\"type\":\"baseline\",\"schemaVersion\":1}");
 
     [TestMethod]
+    public void Protocol_v1_request_digest_matches_the_normative_idempotency_vector()
+    {
+        var value = new EvidenceRevocationRequestV1(
+            "provider.test",
+            "repo:owner/name",
+            "00112233445566778899aabbccddeeff",
+            "key-2026-a",
+            "compromise",
+            7,
+            new string('1', 64),
+            "ffeeddccbbaa99887766554433221100",
+            new[] { "ticket:123", "approval:abc" });
+
+        var digest = EvidenceRevocationProviderProtocolV1.ComputeRequestDigest(value);
+        var reordered = EvidenceRevocationProviderProtocolV1.ComputeRequestDigest(
+            value with { AuthorizationReferences = new[] { "approval:abc", "ticket:123" } });
+
+        Assert.AreEqual(
+            "98F3A73FA6D42DAB2845CEDB944EDEC36C8A4E85C85D535631DD5C63D1D4C098",
+            Convert.ToHexString(digest));
+        CollectionAssert.AreEqual(digest, reordered);
+    }
+
+    [TestMethod]
+    public void Protocol_v1_request_digest_rejects_duplicate_authorization_references()
+    {
+        var value = new EvidenceRevocationRequestV1(
+            "provider.test",
+            "repo:owner/name",
+            "00112233445566778899aabbccddeeff",
+            "key-2026-a",
+            "compromise",
+            7,
+            new string('1', 64),
+            "ffeeddccbbaa99887766554433221100",
+            new[] { "approval:abc", "approval:abc" });
+
+        Assert.ThrowsException<ArgumentException>(() =>
+            EvidenceRevocationProviderProtocolV1.ComputeRequestDigest(value));
+    }
+
+    [TestMethod]
     public void Protocol_v1_event_digest_matches_the_normative_cross_language_vector()
     {
         var value = new EvidenceRevocationEventV1(
