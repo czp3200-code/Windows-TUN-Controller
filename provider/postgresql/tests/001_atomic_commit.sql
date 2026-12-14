@@ -253,3 +253,163 @@ BEGIN
     END;
 END;
 $$;
+
+
+-- Simulate a process crash before the caller's transaction commits. The nested
+-- exception block rolls back the function's event, operation, and scope-head
+-- writes. Retrying the same operation ID must then commit exactly once. A second
+-- call after commit models a lost HTTP response and must replay the durable result.
+DO $$
+DECLARE
+    provider_id text := 'provider.test';
+    scope_id text := 'repo:crash-recovery';
+    principal_id text := 'spiffe://example.test/workload/revoker';
+    operation_id bytea := decode('2233445566778899aabbccddeeff0011', 'hex');
+    operation_text text := '2233445566778899aabbccddeeff0011';
+    genesis_hash bytea;
+    request_preimage bytea;
+    event_preimage bytea;
+    commit_time timestamptz;
+    commit_time_ms bigint;
+    attempt_result record;
+    committed_result record;
+    replay_result record;
+    row_count bigint;
+BEGIN
+    genesis_hash := public.digest(
+        decode('575443522d5245564f434154494f4e2d47454e455349532d563100', 'hex')
+        || pg_temp.str_v1(provider_id)
+        || pg_temp.str_v1(scope_id),
+        'sha256');
+
+    INSERT INTO revocation.key_policies
+        (scope_id, key_id, required_approvals, allowed_reason_codes, policy_version, active)
+    VALUES
+        (scope_id, 'key-crash', 0, ARRAY['compromise'], 'policy-v1', true);
+
+    INSERT INTO revocation.scope_revokers
+        (scope_id, principal_id, key_id, active, valid_from, valid_until, policy_version)
+    VALUES
+        (scope_id, principal_id, 'key-crash', true,
+         clock_timestamp() - interval '5 minutes', NULL, 'policy-v1');
+
+    request_preimage :=
+        decode('575443522d5245564f434154494f4e2d524551554553542d563100', 'hex')
+        || int2send(1::smallint)
+        || pg_temp.str_v1(provider_id)
+        || pg_temp.str_v1(scope_id)
+        || pg_temp.str_v1(operation_text)
+        || pg_temp.str_v1('key-crash')
+        || pg_temp.str_v1('compromise')
+        || int8send(0::bigint)
+        || genesis_hash
+        || pg_temp.str_v1('00112233445566778899aabbccddeeff')
+        || int2send(0::smallint);
+
+    commit_time := to_timestamp(
+        floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint / 1000.0);
+    commit_time_ms := floor(extract(epoch FROM commit_time) * 1000)::bigint;
+
+    event_preimage :=
+        decode('575443522d5245564f434154494f4e2d4556454e542d563100', 'hex')
+        || int2send(1::smallint)
+        || pg_temp.str_v1(provider_id)
+        || pg_temp.str_v1(scope_id)
+        || pg_temp.str_v1(operation_text)
+        || pg_temp.str_v1('key-crash')
+        || pg_temp.str_v1('compromise')
+        || pg_temp.str_v1(principal_id)
+        || int8send(0::bigint)
+        || genesis_hash
+        || int8send(commit_time_ms)
+        || int8send(1::bigint);
+
+    BEGIN
+        SELECT * INTO attempt_result
+          FROM revocation.commit_operation_v1(
+            provider_id, scope_id, operation_id, request_preimage,
+            0, genesis_hash, 'key-crash', 'compromise', principal_id,
+            ARRAY[]::text[], gen_random_uuid(), 1, commit_time,
+            'policy-v1', 'decision-crash-attempt', event_preimage);
+
+        IF attempt_result.result_status <> 'committed' THEN
+            RAISE EXCEPTION 'pre-crash attempt did not reach commit point: %',
+                attempt_result.result_status;
+        END IF;
+
+        RAISE EXCEPTION USING
+            ERRCODE = 'ZX001',
+            MESSAGE = 'simulated process termination before transaction commit';
+    EXCEPTION WHEN SQLSTATE 'ZX001' THEN
+        NULL;
+    END;
+
+    SELECT count(*) INTO row_count
+      FROM revocation.scope_heads
+     WHERE scope_id = scope_id;
+    IF row_count <> 0 THEN
+        RAISE EXCEPTION 'pre-commit crash left a scope head behind';
+    END IF;
+
+    SELECT count(*) INTO row_count
+      FROM revocation.operations
+     WHERE scope_id = scope_id;
+    IF row_count <> 0 THEN
+        RAISE EXCEPTION 'pre-commit crash left an operation record behind';
+    END IF;
+
+    commit_time := to_timestamp(
+        floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint / 1000.0);
+    commit_time_ms := floor(extract(epoch FROM commit_time) * 1000)::bigint;
+
+    event_preimage :=
+        decode('575443522d5245564f434154494f4e2d4556454e542d563100', 'hex')
+        || int2send(1::smallint)
+        || pg_temp.str_v1(provider_id)
+        || pg_temp.str_v1(scope_id)
+        || pg_temp.str_v1(operation_text)
+        || pg_temp.str_v1('key-crash')
+        || pg_temp.str_v1('compromise')
+        || pg_temp.str_v1(principal_id)
+        || int8send(0::bigint)
+        || genesis_hash
+        || int8send(commit_time_ms)
+        || int8send(1::bigint);
+
+    SELECT * INTO committed_result
+      FROM revocation.commit_operation_v1(
+        provider_id, scope_id, operation_id, request_preimage,
+        0, genesis_hash, 'key-crash', 'compromise', principal_id,
+        ARRAY[]::text[], gen_random_uuid(), 1, commit_time,
+        'policy-v1', 'decision-crash-retry', event_preimage);
+
+    IF committed_result.result_status <> 'committed'
+       OR committed_result.replayed
+       OR committed_result.result_sequence <> 1
+    THEN
+        RAISE EXCEPTION 'retry after pre-commit crash did not commit once';
+    END IF;
+
+    SELECT * INTO replay_result
+      FROM revocation.commit_operation_v1(
+        provider_id, scope_id, operation_id, request_preimage,
+        0, genesis_hash, 'key-crash', 'compromise', principal_id,
+        ARRAY[]::text[], gen_random_uuid(), 1, commit_time,
+        'policy-v1', 'decision-lost-response-replay', event_preimage);
+
+    IF replay_result.result_status <> 'committed'
+       OR NOT replay_result.replayed
+       OR replay_result.result_event_id <> committed_result.result_event_id
+       OR replay_result.result_history_hash <> committed_result.result_history_hash
+    THEN
+        RAISE EXCEPTION 'post-commit lost-response replay did not return original receipt identity';
+    END IF;
+
+    SELECT count(*) INTO row_count
+      FROM revocation.events
+     WHERE scope_id = scope_id;
+    IF row_count <> 1 THEN
+        RAISE EXCEPTION 'crash recovery produced % events instead of one', row_count;
+    END IF;
+END;
+$$;
