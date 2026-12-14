@@ -130,6 +130,10 @@ This audit branch is based on `stage/evidence-verifier-b9-baseline`, which is in
 
 Do not retarget this PR to `main` just to obtain CI: that would introduce 62 unrelated commits into the comparison. A separate, reviewed CI-enablement change on the base branch or a trusted manual validation path is required. Until then, this code change is unvalidated by CI.
 
+## Protocol v1 specification
+
+The versioned wire contract, canonical event/receipt binding, provider trust boundary, transaction and idempotency semantics, freshness model, and adversarial contract-test matrix are specified in [`external-revocation-provider-protocol-v1.md`](external-revocation-provider-protocol-v1.md). That document is an implementation contract proposal only. It does not select or deploy a provider, create credentials, or establish production guarantees. The current synchronous `ReadState()` interface remains unsuitable for a remote provider; a production client must use bounded asynchronous operations and must not hold the local journal lock over network calls.
+
 ## Acceptance boundary
 
 This gate is complete only when a concrete provider and its threat model are selected, an implementation is integrated, credentials are isolated from the local journal domain, and the adversarial tests run against the real provider or a contract-faithful isolated test environment.
