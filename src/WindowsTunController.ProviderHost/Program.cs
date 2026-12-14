@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
+using WindowsTunController.ProviderHost;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,18 +15,10 @@ if (!int.TryParse(portText, out var port) || port is < 1024 or > 65535)
 var serverCertificatePath = RequiredSetting(builder.Configuration, "ProviderHost:ServerCertificatePath");
 var serverCertificatePassword = RequiredSetting(builder.Configuration, "ProviderHost:ServerCertificatePassword");
 var clientRootPath = RequiredSetting(builder.Configuration, "ProviderHost:ClientRootCertificatePath");
-var clientPrincipals = builder.Configuration
-    .GetSection("ProviderHost:ClientPrincipals")
-    .GetChildren()
-    .ToDictionary(
-        item => NormalizeThumbprint(item.Key),
-        item => ValidatePrincipal(item.Value),
-        StringComparer.OrdinalIgnoreCase);
-
-if (clientPrincipals.Count == 0)
-{
-    throw new InvalidOperationException("At least one explicit ProviderHost:ClientPrincipals thumbprint-to-principal mapping is required.");
-}
+var clientPrincipals = ProviderClientIdentityMap.Create(
+    builder.Configuration.GetSection("ProviderHost:ClientPrincipals")
+        .GetChildren()
+        .Select(item => new KeyValuePair<string, string?>(item.Key, item.Value)));
 
 var serverCertificate = X509CertificateLoader.LoadPkcs12FromFile(
     serverCertificatePath,
@@ -77,7 +70,7 @@ app.Use(async (context, next) =>
 
     var certificate = await context.Connection.GetClientCertificateAsync(context.RequestAborted);
     if (certificate is null ||
-        !clientPrincipals.TryGetValue(NormalizeThumbprint(certificate.Thumbprint), out var principal))
+        !clientPrincipals.TryResolvePrincipal(certificate.Thumbprint, out var principal))
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         await context.Response.WriteAsJsonAsync(new { error = "client_identity_not_mapped" }, context.RequestAborted);
@@ -90,8 +83,8 @@ app.Use(async (context, next) =>
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "provider-host", mode = "storage-and-signer-unconfigured" }));
 
-// These routes deliberately fail closed until the PostgreSQL runtime adapter,
-// receipt signer, and independent checkpoint witness are implemented and tested.
+// These routes deliberately fail closed until storage, signing, and the independent
+// checkpoint witness are implemented and validated together.
 var api = app.MapGroup("/v1/scopes/{scopeId}");
 api.MapGet("/checkpoint", () => Results.Problem(
     title: "Provider not configured",
@@ -122,32 +115,11 @@ static string RequiredSetting(IConfiguration configuration, string key)
     return value;
 }
 
-static string NormalizeThumbprint(string? thumbprint)
-{
-    if (string.IsNullOrWhiteSpace(thumbprint))
-    {
-        return string.Empty;
-    }
-
-    return new string(thumbprint.Where(Uri.IsHexDigit).ToArray()).ToUpperInvariant();
-}
-
-static string ValidatePrincipal(string? principal)
-{
-    if (string.IsNullOrWhiteSpace(principal) ||
-        principal.Length > 256 ||
-        principal.Any(character => char.IsControl(character)))
-    {
-        throw new InvalidOperationException("Every client certificate mapping must have a bounded, non-empty principal ID.");
-    }
-
-    return principal;
-}
-
 static bool ValidateClientCertificate(X509Certificate2 certificate, X509Certificate2 trustedRoot)
 {
-    if (DateTime.UtcNow < certificate.NotBefore.ToUniversalTime() ||
-        DateTime.UtcNow > certificate.NotAfter.ToUniversalTime())
+    var now = DateTime.UtcNow;
+    if (now < certificate.NotBefore.ToUniversalTime() ||
+        now > certificate.NotAfter.ToUniversalTime())
     {
         return false;
     }
