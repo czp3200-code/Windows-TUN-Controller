@@ -226,7 +226,7 @@ public sealed class SignedEvidenceManifestTests
             payload, HashAlgorithmName.SHA256,
             DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         var order = new BigInteger(
-            Convert.FromHexString("0FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551"),
+            Convert.FromHexString("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551"),
             isUnsigned: true, isBigEndian: true);
         var s = new BigInteger(signature.AsSpan(32, 32), isUnsigned: true, isBigEndian: true);
         if (s > order / 2)
