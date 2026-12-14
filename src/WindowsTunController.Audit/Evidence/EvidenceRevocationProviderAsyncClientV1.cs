@@ -350,7 +350,7 @@ public sealed class EvidenceRevocationProviderAsyncClientV1
         return deadline;
     }
 
-    private static void ValidateRequest(EvidenceRevocationRequestV1 request)
+    private void ValidateRequest(EvidenceRevocationRequestV1 request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!string.Equals(request.ProviderId, _trust.ProviderId, StringComparison.Ordinal))
