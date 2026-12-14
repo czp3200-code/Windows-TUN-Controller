@@ -14,6 +14,12 @@ public sealed record EvidenceRevocationAnchorState(long Sequence, string Journal
 public interface IEvidenceRevocationHighWaterAnchor
 {
     EvidenceRevocationAnchorState ReadState();
+
+    /// <summary>
+    /// Advances the authoritative checkpoint only after the provider independently
+    /// authenticates and authorizes the exact revocation event. Never call this method
+    /// to promote a locally discovered suffix during startup or recovery.
+    /// </summary>
     bool TryAdvance(
         long expectedCurrentSequence,
         string expectedCurrentHash,
@@ -22,13 +28,13 @@ public interface IEvidenceRevocationHighWaterAnchor
 }
 
 /// <summary>
-/// Validates local journal state against an independent monotonic checkpoint.
-/// A local journal behind the anchor is rejected; a journal ahead of the anchor
-/// may advance it only through an atomic compare-and-advance operation.
+/// Validates that the local journal exactly matches the independently protected
+/// checkpoint. A local journal ahead of or behind the checkpoint is rejected.
+/// This recovery/validation method never advances the external anchor from local data.
 /// </summary>
 public static class EvidenceRevocationAnchorValidation
 {
-    public static bool ValidateAndAdvance(
+    public static bool ValidateSynchronizedState(
         PersistentEvidenceKeyRevocationStore store,
         IEvidenceRevocationHighWaterAnchor anchor)
     {
@@ -37,32 +43,16 @@ public static class EvidenceRevocationAnchorValidation
 
         var local = store.GetAnchorState();
         var anchored = anchor.ReadState();
-        if (anchored.Sequence < 0 ||
+        if (local.Sequence < 0 ||
+            anchored.Sequence < 0 ||
+            !IsValidHash(local.JournalHash) ||
             !IsValidHash(anchored.JournalHash) ||
-            local.Sequence < anchored.Sequence)
+            local.Sequence != anchored.Sequence)
         {
             return false;
         }
 
-        if (local.Sequence == anchored.Sequence)
-        {
-            return string.Equals(local.JournalHash, anchored.JournalHash, StringComparison.Ordinal);
-        }
-
-        if (anchor.TryAdvance(
-            anchored.Sequence,
-            anchored.JournalHash,
-            local.Sequence,
-            local.JournalHash))
-        {
-            var confirmed = anchor.ReadState();
-            return confirmed.Sequence == local.Sequence &&
-                string.Equals(confirmed.JournalHash, local.JournalHash, StringComparison.Ordinal);
-        }
-
-        var afterRace = anchor.ReadState();
-        return afterRace.Sequence == local.Sequence &&
-            string.Equals(afterRace.JournalHash, local.JournalHash, StringComparison.Ordinal);
+        return string.Equals(local.JournalHash, anchored.JournalHash, StringComparison.Ordinal);
 
         static bool IsValidHash(string value) =>
             value is { Length: 64 } && value.All(Uri.IsHexDigit);
