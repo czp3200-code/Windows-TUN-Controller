@@ -2,6 +2,17 @@
 
 Status: engineering gate / audit findings. This document is not an implemented HTTP service and does not claim production readiness.
 
+## 2026-12-14 implementation follow-up — validation pending
+
+A candidate database-side correction has now been pushed to this PR branch:
+
+- `key_policies` rows are selected with `FOR SHARE` and matching `scope_revokers` rows are selected and locked with `FOR SHARE` through transaction completion.
+- Supplied approval rows are locked in deterministic `approval_ref` order with `FOR UPDATE`; every reference is checked for exact scope/key, requester separation, policy version, validity window and unused state before consumption.
+- PostgreSQL reconstructs the protocol-v1 event preimage from the structured authoritative arguments and rejects a byte mismatch before hashing or writing the event.
+- A negative SQL contract test and CI step now exercise a changed event-field/preimage mismatch.
+
+This is an implementation candidate, **not a closed security gate**. The current-head PostgreSQL/Windows/Ubuntu CI run must pass, and dedicated two-session races for policy/grant mutation and approval-row mutation still need to prove that the locks are held through commit. Do not implement or expose the ASP.NET Core Host until those tests pass and the resulting commit is independently reviewed.
+
 Baseline: PR #6 head `171a183b39d5d9b724f053c15b76ee34d2935e7d`.
 
 ## 1. Decision
