@@ -270,17 +270,36 @@ public sealed class PersistentRevocationAwareEvidenceKeyResolver :
 {
     private readonly ITrustedEvidenceKeyResolver _inner;
     private readonly PersistentEvidenceKeyRevocationStore _revocations;
+    private readonly IEvidenceRevocationHighWaterAnchor _anchor;
 
     public PersistentRevocationAwareEvidenceKeyResolver(
         ITrustedEvidenceKeyResolver inner,
-        PersistentEvidenceKeyRevocationStore revocations)
+        PersistentEvidenceKeyRevocationStore revocations,
+        IEvidenceRevocationHighWaterAnchor anchor)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _revocations = revocations ?? throw new ArgumentNullException(nameof(revocations));
+        _anchor = anchor ?? throw new ArgumentNullException(nameof(anchor));
     }
 
-    public bool IsRevoked(string keyId) => _revocations.IsRevoked(keyId);
+    public bool IsRevoked(string keyId)
+    {
+        EnsureSynchronizedState();
+        return _revocations.IsRevoked(keyId);
+    }
 
-    public ECDsa? ResolvePublicKey(string keyId) =>
-        _revocations.IsRevoked(keyId) ? null : _inner.ResolvePublicKey(keyId);
+    public ECDsa? ResolvePublicKey(string keyId)
+    {
+        EnsureSynchronizedState();
+        return _revocations.IsRevoked(keyId) ? null : _inner.ResolvePublicKey(keyId);
+    }
+
+    private void EnsureSynchronizedState()
+    {
+        if (!EvidenceRevocationAnchorValidation.ValidateSynchronizedState(_revocations, _anchor))
+        {
+            throw new InvalidOperationException(
+                "Evidence key resolution is blocked because the local revocation journal does not match the independent checkpoint.");
+        }
+    }
 }
