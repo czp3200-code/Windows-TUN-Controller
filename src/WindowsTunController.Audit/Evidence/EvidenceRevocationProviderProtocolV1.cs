@@ -9,6 +9,17 @@ namespace WindowsTunController.Audit.Evidence;
 /// Provider-assigned fields must be populated from the authoritative transaction,
 /// never copied from caller-controlled journal data.
 /// </summary>
+public sealed record EvidenceRevocationRequestV1(
+    string ProviderId,
+    string ScopeId,
+    string OperationId,
+    string KeyId,
+    string ReasonCode,
+    long ExpectedSequence,
+    string ExpectedHistoryHash,
+    string RequestNonce,
+    IReadOnlyList<string> AuthorizationReferences);
+
 public sealed record EvidenceRevocationEventV1(
     string ProviderId,
     string ScopeId,
@@ -29,6 +40,67 @@ public static class EvidenceRevocationProviderProtocolV1
 {
     private static readonly byte[] EventDomain = Encoding.ASCII.GetBytes("WTCR-REVOCATION-EVENT-V1\0");
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    /// <summary>
+    /// Computes the idempotency digest for a submitted request. Authorization
+    /// references are canonicalized in ordinal ASCII order and must be unique.
+    /// </summary>
+    public static byte[] ComputeRequestDigest(EvidenceRevocationRequestV1 value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ValidateIdentifier(value.ProviderId, nameof(value.ProviderId));
+        ValidateIdentifier(value.ScopeId, nameof(value.ScopeId));
+        ValidateIdentifier(value.OperationId, nameof(value.OperationId));
+        ValidateIdentifier(value.KeyId, nameof(value.KeyId));
+        ValidateIdentifier(value.ReasonCode, nameof(value.ReasonCode));
+        ValidateLowerHex(value.OperationId, 32, nameof(value.OperationId));
+        ValidateLowerHex(value.ExpectedHistoryHash, 64, nameof(value.ExpectedHistoryHash));
+        ValidateLowerHex(value.RequestNonce, 32, nameof(value.RequestNonce));
+
+        if (value.ExpectedSequence < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(value), "Expected sequence must be non-negative.");
+        }
+
+        ArgumentNullException.ThrowIfNull(value.AuthorizationReferences);
+        if (value.AuthorizationReferences.Count > 64)
+        {
+            throw new ArgumentException("At most 64 authorization references are permitted.", nameof(value));
+        }
+
+        var references = value.AuthorizationReferences
+            .Select(reference =>
+            {
+                ValidateIdentifier(reference, nameof(value.AuthorizationReferences));
+                return reference;
+            })
+            .OrderBy(reference => reference, StringComparer.Ordinal)
+            .ToArray();
+
+        if (references.Distinct(StringComparer.Ordinal).Count() != references.Length)
+        {
+            throw new ArgumentException("Authorization references must be unique.", nameof(value));
+        }
+
+        using var stream = new MemoryStream();
+        stream.Write(RequestDomain);
+        WriteUInt16(stream, 1);
+        WriteString(stream, value.ProviderId);
+        WriteString(stream, value.ScopeId);
+        WriteString(stream, value.OperationId);
+        WriteString(stream, value.KeyId);
+        WriteString(stream, value.ReasonCode);
+        WriteInt64(stream, value.ExpectedSequence);
+        stream.Write(Convert.FromHexString(value.ExpectedHistoryHash));
+        WriteString(stream, value.RequestNonce);
+        WriteUInt16(stream, checked((ushort)references.Length));
+        foreach (var reference in references)
+        {
+            WriteString(stream, reference);
+        }
+
+        return SHA256.HashData(stream.ToArray());
+    }
 
     /// <summary>
     /// Computes the normative SHA-256 event digest defined by
@@ -65,15 +137,8 @@ public static class EvidenceRevocationProviderProtocolV1
         ValidateIdentifier(value.ReasonCode, nameof(value.ReasonCode));
         ValidateIdentifier(value.PrincipalId, nameof(value.PrincipalId));
 
-        if (value.OperationId.Length != 32 || !IsLowerHex(value.OperationId))
-        {
-            throw new ArgumentException("Operation ID must be 32 lowercase hexadecimal characters.", nameof(value));
-        }
-
-        if (value.ExpectedHistoryHash.Length != 64 || !IsLowerHex(value.ExpectedHistoryHash))
-        {
-            throw new ArgumentException("Expected history hash must be 64 lowercase hexadecimal characters.", nameof(value));
-        }
+        ValidateLowerHex(value.OperationId, 32, nameof(value));
+        ValidateLowerHex(value.ExpectedHistoryHash, 64, nameof(value));
 
         if (value.ExpectedSequence < 0 ||
             value.ProviderCommitTimeUnixMs < 0 ||
@@ -94,6 +159,14 @@ public static class EvidenceRevocationProviderProtocolV1
         }
 
         _ = StrictUtf8.GetByteCount(value.Normalize(NormalizationForm.FormC));
+    }
+
+    private static void ValidateLowerHex(string value, int expectedLength, string parameterName)
+    {
+        if (value is null || value.Length != expectedLength || !IsLowerHex(value))
+        {
+            throw new ArgumentException($"Value must be {expectedLength} lowercase hexadecimal characters.", parameterName);
+        }
     }
 
     private static bool IsLowerHex(string value) =>
