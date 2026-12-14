@@ -5,26 +5,15 @@ using System.Text.Json;
 namespace WindowsTunController.Audit.Evidence;
 
 /// <summary>
-/// Independently protected monotonic checkpoint for the revocation journal.
-/// Implementations must provide atomic compare-and-advance semantics backed by a
-/// trust domain that an attacker cannot roll back together with the local journal.
+/// Read-only view of an independently protected monotonic checkpoint for the
+/// revocation journal. Advancing the checkpoint requires the future authorized-event
+/// provider protocol; a sequence/hash-only CAS is deliberately not exposed here.
 /// </summary>
 public sealed record EvidenceRevocationAnchorState(long Sequence, string JournalHash);
 
 public interface IEvidenceRevocationHighWaterAnchor
 {
     EvidenceRevocationAnchorState ReadState();
-
-    /// <summary>
-    /// Advances the authoritative checkpoint only after the provider independently
-    /// authenticates and authorizes the exact revocation event. Never call this method
-    /// to promote a locally discovered suffix during startup or recovery.
-    /// </summary>
-    bool TryAdvance(
-        long expectedCurrentSequence,
-        string expectedCurrentHash,
-        long newSequence,
-        string newHash);
 }
 
 /// <summary>
