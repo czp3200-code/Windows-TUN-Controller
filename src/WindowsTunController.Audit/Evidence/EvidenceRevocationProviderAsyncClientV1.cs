@@ -149,11 +149,12 @@ public sealed class EvidenceRevocationProviderAsyncClientV1
             VerifyCommittedResult(request, result);
             return result;
         }
-        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception)
         {
             throw new EvidenceRevocationOutcomeUnknownException(request.OperationId, exception);
         }
-        catch (HttpRequestException exception) when (exception.StatusCode is null)
+        catch (HttpRequestException exception) when (
+            exception.StatusCode is null || (int)exception.StatusCode >= 500)
         {
             throw new EvidenceRevocationOutcomeUnknownException(request.OperationId, exception);
         }
