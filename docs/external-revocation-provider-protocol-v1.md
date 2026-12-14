@@ -150,6 +150,30 @@ History page signature input is:
 
 Use ECDSA P-256 with SHA-256 for v1. Signature encoding is fixed-width IEEE P1363 (r || s), exactly 64 bytes. Signatures MUST be normalized to low-S form; verifiers reject high-S signatures. The signature covers the exact canonical bytes above, not a JSON representation. Trust-root pinning, key rotation, key revocation, and overlap windows are separately specified; never trust a key merely because the response names it.
 
+### Idempotency request digest test vector
+
+| Field | Value |
+|---|---|
+| protocolVersion | 1 |
+| providerId | `provider.test` |
+| scopeId | `repo:owner/name` |
+| operationId | `00112233445566778899aabbccddeeff` |
+| keyId | `key-2026-a` |
+| reasonCode | `compromise` |
+| expectedSequence | 7 |
+| expectedHistoryHash | `11` repeated 32 times |
+| requestNonce | `ffeeddccbbaa99887766554433221100` |
+| authorization references | `approval:abc`, `ticket:123` (canonical sorted order) |
+| canonical preimage length | 237 bytes |
+| expected SHA-256 | `98f3a73fa6d42dab2845cedb944edec36c8a4e85c85d535631dd5c63d1d4c098` |
+
+### History hash test vectors
+
+For `providerId=provider.test` and `scopeId=repo:owner/name`:
+
+- Sequence-zero genesis hash: `64f208d1c2328fc862d1a9eda0bfabf06a313847ca5c5f3e6b56bf2f992a57be`.
+- Given the event digest from the event vector above, the sequence-one history hash is `e5f035fa7d9c2c5f5b3823c318c3aaa0a9810db8eeeb8e60db2bf3f9d8813b86`.
+
 ### Event digest test vector
 
 This vector is normative and must be implemented identically by provider and client. It tests the event digest preimage only; it is not a production key or a signed provider receipt.
