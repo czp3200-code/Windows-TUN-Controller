@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, stage/evidence-verifier-b9-baseline]
+    branches: [main]
 
 concurrency:
   group: audit-ci-${{ github.ref }}
