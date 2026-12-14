@@ -14,7 +14,7 @@ LANGUAGE plpgsql
 AS $$
 DECLARE
     provider_id text := 'provider.test';
-    scope_id text := 'repo:concurrency';
+    v_scope_id text := 'repo:concurrency';
     principal_id text := 'spiffe://example.test/workload/revoker';
     operation_id bytea;
     genesis_hash bytea;
@@ -34,7 +34,7 @@ BEGIN
     -- Hold the same per-scope row lock while both independent sessions contend.
     SELECT sequence INTO current_sequence
       FROM revocation.scope_heads
-     WHERE scope_id = scope_id
+     WHERE revocation.scope_heads.scope_id = v_scope_id
      FOR UPDATE;
 
     IF NOT FOUND THEN
@@ -46,7 +46,7 @@ BEGIN
     genesis_hash := public.digest(
         decode('575443522d5245564f434154494f4e2d47454e455349532d563100', 'hex')
         || pg_temp.str_v1(provider_id)
-        || pg_temp.str_v1(scope_id),
+        || pg_temp.str_v1(v_scope_id),
         'sha256');
 
     commit_time := to_timestamp(
@@ -57,7 +57,7 @@ BEGIN
         decode('575443522d5245564f434154494f4e2d524551554553542d563100', 'hex')
         || int2send(1::smallint)
         || pg_temp.str_v1(provider_id)
-        || pg_temp.str_v1(scope_id)
+        || pg_temp.str_v1(v_scope_id)
         || pg_temp.str_v1(p_operation_hex)
         || pg_temp.str_v1('key-concurrency')
         || pg_temp.str_v1('compromise')
@@ -70,7 +70,7 @@ BEGIN
         decode('575443522d5245564f434154494f4e2d4556454e542d563100', 'hex')
         || int2send(1::smallint)
         || pg_temp.str_v1(provider_id)
-        || pg_temp.str_v1(scope_id)
+        || pg_temp.str_v1(v_scope_id)
         || pg_temp.str_v1(p_operation_hex)
         || pg_temp.str_v1('key-concurrency')
         || pg_temp.str_v1('compromise')
@@ -82,7 +82,7 @@ BEGIN
 
     SELECT * INTO result_row
       FROM revocation.commit_operation_v1(
-        provider_id, scope_id, operation_id, request_preimage,
+        provider_id, v_scope_id, operation_id, request_preimage,
         0, genesis_hash, 'key-concurrency', 'compromise', principal_id,
         ARRAY[]::text[], gen_random_uuid(), 1, commit_time,
         'policy-v1', 'decision-' || p_operation_hex, event_preimage);
