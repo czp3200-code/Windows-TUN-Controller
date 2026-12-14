@@ -12,6 +12,12 @@ This branch removes that recovery behavior: `ValidateSynchronizedState` now acce
 
 Therefore, **local-ahead is not proof of legitimate progress**. Startup and recovery validation must never promote the anchor from local journal data.
 
+## Runtime resolver enforcement
+
+The persistent revocation-aware key resolver now requires an independent anchor dependency and checks exact local/anchor synchronization before both `IsRevoked` and `ResolvePublicKey`. A mismatch throws and blocks key resolution; it is not treated as an ordinary non-revoked result. A regression test exercises the resolver itself with a valid local-only suffix, rather than testing only the standalone validation helper.
+
+This closes the previous integration gap where callers could use the persistent resolver without consulting the anchor. It is still an interim enforcement boundary, not a production provider implementation or a complete TOCTOU solution: the local journal read and provider checkpoint read are not one atomic transaction, and the current interface does not provide a signed, leased snapshot or provider-side read transaction. Production acceptance remains blocked until that consistency contract is implemented and tested against a real provider.
+
 ## Required authority model
 
 The external anchor is authoritative for the accepted revocation history. The local JSONL journal is a cache/materialized copy, not an authority.
