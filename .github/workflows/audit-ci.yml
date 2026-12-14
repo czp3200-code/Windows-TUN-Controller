@@ -257,6 +257,17 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/004_event_preimage_mismatch.sql
+      - name: Prepare authorization row-lock fixtures
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/005_authorization_lock_fixture.sql
+      - name: Verify concurrent policy, grant and approval row locks
+        shell: bash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          bash provider/postgresql/tests/005_authorization_row_locks.sh
       - name: Prepare concurrent append fixture
         env:
           PGPASSWORD: postgres
