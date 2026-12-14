@@ -80,7 +80,10 @@ public static partial class EvidenceRevocationProviderProtocolV1
     /// Computes the idempotency digest for a submitted request. Authorization
     /// references are canonicalized in ordinal ASCII order and must be unique.
     /// </summary>
-    public static byte[] ComputeRequestDigest(EvidenceRevocationRequestV1 value)
+    public static byte[] ComputeRequestDigest(EvidenceRevocationRequestV1 value) =>
+        SHA256.HashData(CreateRequestDigestPreimage(value));
+
+    public static byte[] CreateRequestDigestPreimage(EvidenceRevocationRequestV1 value)
     {
         ArgumentNullException.ThrowIfNull(value);
         if (value.ProtocolVersion != 1)
@@ -139,14 +142,17 @@ public static partial class EvidenceRevocationProviderProtocolV1
             WriteString(stream, reference);
         }
 
-        return SHA256.HashData(stream.ToArray());
+        return stream.ToArray();
     }
 
     /// <summary>
     /// Computes the normative SHA-256 event digest defined by
     /// docs/external-revocation-provider-protocol-v1.md.
     /// </summary>
-    public static byte[] ComputeEventDigest(EvidenceRevocationEventV1 value)
+    public static byte[] ComputeEventDigest(EvidenceRevocationEventV1 value) =>
+        SHA256.HashData(CreateEventDigestPreimage(value));
+
+    public static byte[] CreateEventDigestPreimage(EvidenceRevocationEventV1 value)
     {
         ArgumentNullException.ThrowIfNull(value);
         Validate(value);
@@ -165,7 +171,7 @@ public static partial class EvidenceRevocationProviderProtocolV1
         WriteInt64(stream, value.ProviderCommitTimeUnixMs);
         WriteInt64(stream, value.EventSequence);
 
-        return SHA256.HashData(stream.ToArray());
+        return stream.ToArray();
     }
 
     private static void Validate(EvidenceRevocationEventV1 value)
