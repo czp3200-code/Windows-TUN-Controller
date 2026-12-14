@@ -47,6 +47,10 @@ jobs:
         run: dotnet restore tests/WindowsTunController.Audit.Tests/WindowsTunController.Audit.Tests.csproj
       - name: Build
         run: dotnet build tests/WindowsTunController.Audit.Tests/WindowsTunController.Audit.Tests.csproj --configuration Release --no-restore
+      - name: Restore provider host
+        run: dotnet restore src/WindowsTunController.ProviderHost/WindowsTunController.ProviderHost.csproj
+      - name: Build provider host
+        run: dotnet build src/WindowsTunController.ProviderHost/WindowsTunController.ProviderHost.csproj --configuration Release --no-restore
       - name: Test
         run: dotnet test tests/WindowsTunController.Audit.Tests/WindowsTunController.Audit.Tests.csproj --configuration Release --no-build
       - name: Windows read-only collection smoke test
