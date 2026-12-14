@@ -21,7 +21,7 @@ public interface IEvidenceRevocationHighWaterAnchor
 /// checkpoint. A local journal ahead of or behind the checkpoint is rejected.
 /// This recovery/validation method never advances the external anchor from local data.
 /// </summary>
-public static class EvidenceRevocationAnchorValidation
+internal static class EvidenceRevocationAnchorValidation
 {
     public static bool ValidateSynchronizedState(
         PersistentEvidenceKeyRevocationStore store,
@@ -74,16 +74,16 @@ public sealed class PersistentEvidenceKeyRevocationStore
         Directory.CreateDirectory(Path.GetDirectoryName(_journalPath)!);
     }
 
-    public long GetHighWaterSequence() => GetAnchorState().Sequence;
+    internal long GetHighWaterSequence() => GetAnchorState().Sequence;
 
-    public EvidenceRevocationAnchorState GetAnchorState()
+    internal EvidenceRevocationAnchorState GetAnchorState()
     {
         using var heldLock = AcquireLock();
         var state = ReadState();
         return new EvidenceRevocationAnchorState(state.Sequence, state.LastHash);
     }
 
-    public bool IsRevoked(string keyId)
+    internal bool IsRevoked(string keyId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
         using var heldLock = AcquireLock();
