@@ -157,7 +157,7 @@ This vector is normative and must be implemented identically by provider and cli
 | canonical preimage length | 225 bytes |
 | expected SHA-256 | `b12f4cac201e8c86712a2f3701a0e450c1bb12ce5254e4531e7709a277918cab` |
 
-The preimage is the concatenation of the exact primitive encodings above, beginning with the 28-byte domain separator `WTCR-REVOCATION-EVENT-V1\\0`. Implementations MUST add independent positive and negative test vectors for checkpoints, receipts, and history pages before provider integration.
+The preimage is the concatenation of the exact primitive encodings above, beginning with the 25-byte domain separator `WTCR-REVOCATION-EVENT-V1\\0`. Implementations MUST add independent positive and negative test vectors for checkpoints, receipts, and history pages before provider integration.
 
 ## 5. Atomicity, idempotency and crash semantics
 
