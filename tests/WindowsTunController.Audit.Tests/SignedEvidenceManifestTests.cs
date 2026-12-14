@@ -241,6 +241,82 @@ public sealed class SignedEvidenceManifestTests
     }
 
     [TestMethod]
+    public async Task Async_provider_client_accepts_only_a_valid_signed_checkpoint()
+    {
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var now = DateTimeOffset.UtcNow;
+        var unsigned = new EvidenceRevocationCheckpointV1(
+            1, "provider.test", "repo:owner/name", 3, new string('a', 64),
+            "checkpoint-3", now.AddSeconds(-2).ToUnixTimeMilliseconds(),
+            now.AddMinutes(2).ToUnixTimeMilliseconds(), "provider-key", string.Empty);
+        var checkpoint = unsigned with
+        {
+            Signature = Convert.ToBase64String(SignLowS(
+                signer, EvidenceRevocationProviderProtocolV1.CreateCheckpointSignaturePayload(unsigned)))
+        };
+        var json = JsonSerializer.Serialize(checkpoint, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        });
+        using var handler = new DelegateHttpMessageHandler((_, _) => Task.FromResult(
+            new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            }));
+        using var http = new HttpClient(handler);
+        var trust = new EvidenceRevocationProviderTrustV1(
+            "provider.test",
+            new Dictionary<string, byte[]> { ["provider-key"] = signer.ExportSubjectPublicKeyInfo() });
+        var client = new EvidenceRevocationProviderAsyncClientV1(
+            http, new Uri("https://provider.example/"), trust,
+            TimeSpan.FromSeconds(2));
+
+        var actual = await client.ReadCheckpointAsync(
+            "repo:owner/name", now, TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(5));
+
+        Assert.AreEqual(checkpoint.Sequence, actual.Sequence);
+        Assert.AreEqual(checkpoint.HistoryHash, actual.HistoryHash);
+    }
+
+    [TestMethod]
+    public async Task Async_provider_client_reports_post_timeout_as_unknown_outcome()
+    {
+        using var handler = new DelegateHttpMessageHandler(async (_, cancellationToken) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        });
+        using var http = new HttpClient(handler);
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var trust = new EvidenceRevocationProviderTrustV1(
+            "provider.test",
+            new Dictionary<string, byte[]> { ["provider-key"] = signer.ExportSubjectPublicKeyInfo() });
+        var client = new EvidenceRevocationProviderAsyncClientV1(
+            http, new Uri("https://provider.example/"), trust,
+            TimeSpan.FromMilliseconds(50));
+        var request = new EvidenceRevocationRequestV1(
+            "provider.test", "repo:owner/name",
+            "00112233445566778899aabbccddeeff", "key-2026-a", "compromise",
+            0, new string('0', 64), "ffeeddccbbaa99887766554433221100",
+            Array.Empty<string>());
+
+        var exception = await Assert.ThrowsExceptionAsync<EvidenceRevocationOutcomeUnknownException>(
+            () => client.SubmitRevocationAsync(request));
+
+        Assert.AreEqual(request.OperationId, exception.OperationId);
+    }
+
+    private sealed class DelegateHttpMessageHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            send(request, cancellationToken);
+    }
+
+    [TestMethod]
     public void Verifies_exact_artifact_and_signed_workflow_provenance()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
