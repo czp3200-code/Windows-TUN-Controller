@@ -15,6 +15,53 @@ public sealed class SignedEvidenceManifestTests
         "{\"type\":\"baseline\",\"schemaVersion\":1}");
 
     [TestMethod]
+    public void Protocol_v1_event_digest_matches_the_normative_cross_language_vector()
+    {
+        var value = new EvidenceRevocationEventV1(
+            "provider.test",
+            "repo:owner/name",
+            "00112233445566778899aabbccddeeff",
+            "key-2026-a",
+            "compromise",
+            "spiffe://example.test/workload/revoker",
+            7,
+            new string('1', 64),
+            1797249600000,
+            8);
+
+        var digest = EvidenceRevocationProviderProtocolV1.ComputeEventDigest(value);
+
+        Assert.AreEqual(
+            "B12F4CAC201E8C86712A2F3701A0E450C1BB12CE5254E4531E7709A277918CAB",
+            Convert.ToHexString(digest));
+    }
+
+    [TestMethod]
+    public void Protocol_v1_event_digest_rejects_noncanonical_operation_and_checkpoint_fields()
+    {
+        var valid = new EvidenceRevocationEventV1(
+            "provider.test",
+            "repo:owner/name",
+            "00112233445566778899aabbccddeeff",
+            "key-2026-a",
+            "compromise",
+            "spiffe://example.test/workload/revoker",
+            7,
+            new string('1', 64),
+            1797249600000,
+            8);
+
+        Assert.ThrowsException<ArgumentException>(() =>
+            EvidenceRevocationProviderProtocolV1.ComputeEventDigest(valid with { OperationId = "ABCDEF0123456789ABCDEF0123456789" }));
+        Assert.ThrowsException<ArgumentException>(() =>
+            EvidenceRevocationProviderProtocolV1.ComputeEventDigest(valid with { ExpectedHistoryHash = new string('A', 64) }));
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+            EvidenceRevocationProviderProtocolV1.ComputeEventDigest(valid with { EventSequence = 9 }));
+        Assert.ThrowsException<ArgumentException>(() =>
+            EvidenceRevocationProviderProtocolV1.ComputeEventDigest(valid with { ProviderId = "provider.\u00e9" }));
+    }
+
+    [TestMethod]
     public void Verifies_exact_artifact_and_signed_workflow_provenance()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
