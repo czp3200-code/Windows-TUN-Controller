@@ -18,7 +18,10 @@ public sealed record EvidenceRevocationRequestV1(
     long ExpectedSequence,
     string ExpectedHistoryHash,
     string RequestNonce,
-    IReadOnlyList<string> AuthorizationReferences);
+    IReadOnlyList<string> AuthorizationReferences)
+{
+    public int ProtocolVersion { get; init; } = 1;
+}
 
 public sealed record EvidenceRevocationEventV1(
     string ProviderId,
@@ -80,6 +83,11 @@ public static partial class EvidenceRevocationProviderProtocolV1
     public static byte[] ComputeRequestDigest(EvidenceRevocationRequestV1 value)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (value.ProtocolVersion != 1)
+        {
+            throw new ArgumentException("Unsupported revocation request protocol version.", nameof(value));
+        }
+
         ValidateIdentifier(value.ProviderId, nameof(value.ProviderId));
         ValidateIdentifier(value.ScopeId, nameof(value.ScopeId));
         ValidateIdentifier(value.OperationId, nameof(value.OperationId));
