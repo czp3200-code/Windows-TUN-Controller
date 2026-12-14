@@ -15,5 +15,6 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/WindowsTunController.Audit/WindowsTunController.Audit.csproj" />
+    <ProjectReference Include="../../src/WindowsTunController.ProviderHost/WindowsTunController.ProviderHost.csproj" />
   </ItemGroup>
 </Project>
