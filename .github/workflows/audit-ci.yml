@@ -219,3 +219,36 @@ jobs:
             }
           }
           "Watch JSONL records: $($watchRecords.Count) (10-second bounded session)"
+
+
+  postgres-provider-contract:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: revocation_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d revocation_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Apply provider schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/001_revocation_provider.sql
+      - name: Exercise atomic commit and adversarial SQL contract
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/001_atomic_commit.sql
