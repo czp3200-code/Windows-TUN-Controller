@@ -469,6 +469,16 @@ public sealed class SignedEvidenceManifestTests
     }
 
     [TestMethod]
+    public void External_anchor_read_contract_does_not_expose_sequence_hash_only_mutation()
+    {
+        var methods = typeof(IEvidenceRevocationHighWaterAnchor)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public);
+
+        CollectionAssert.AreEqual(new[] { nameof(IEvidenceRevocationHighWaterAnchor.ReadState) },
+            methods.Select(method => method.Name).ToArray());
+    }
+
+    [TestMethod]
     public void Local_only_revocation_append_is_not_exposed_as_public_api()
     {
         var publicMethod = typeof(PersistentEvidenceKeyRevocationStore).GetMethod(
