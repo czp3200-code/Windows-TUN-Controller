@@ -71,6 +71,12 @@ A legitimate new revocation must follow an explicit authorized append protocol: 
 9. Restoring an old local backup cannot restore provider state or credentials.
 10. Provider checkpoint signature, identity, sequence, hash, and event history tampering are rejected.
 
+## CI trigger limitation for the isolated baseline
+
+This audit branch is based on `stage/evidence-verifier-b9-baseline`, which is intentionally pinned to the previously accepted verifier commit rather than the repository's current `main` history. The existing workflow's pull-request filter targets `main`; therefore a PR targeting this isolated baseline does not receive the normal workflow run merely by changing the workflow file in the PR head (GitHub evaluates the workflow available from the PR base).
+
+Do not retarget this PR to `main` just to obtain CI: that would introduce 62 unrelated commits into the comparison. A separate, reviewed CI-enablement change on the base branch or a trusted manual validation path is required. Until then, this code change is unvalidated by CI.
+
 ## Acceptance boundary
 
 This gate is complete only when a concrete provider and its threat model are selected, an implementation is integrated, credentials are isolated from the local journal domain, and the adversarial tests run against the real provider or a contract-faithful isolated test environment.
