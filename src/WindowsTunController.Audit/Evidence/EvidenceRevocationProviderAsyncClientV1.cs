@@ -90,13 +90,14 @@ public sealed class EvidenceRevocationProviderAsyncClientV1
         CancellationToken cancellationToken = default)
     {
         ValidateIdentifier(scopeId, nameof(scopeId));
+        using var deadline = CreateDeadline(cancellationToken);
         using var response = await SendAsync(
             HttpMethod.Get,
             $"v1/scopes/{Uri.EscapeDataString(scopeId)}/checkpoint",
             null,
-            cancellationToken).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        var checkpoint = await ReadJsonAsync<EvidenceRevocationCheckpointV1>(response, cancellationToken).ConfigureAwait(false);
+            deadline.Token).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, deadline.Token).ConfigureAwait(false);
+        var checkpoint = await ReadJsonAsync<EvidenceRevocationCheckpointV1>(response, deadline.Token).ConfigureAwait(false);
         if (!_trust.VerifyCheckpoint(checkpoint, scopeId, trustedNow, allowedClockSkew, maximumLifetime))
         {
             throw new CryptographicException("Provider checkpoint failed identity, freshness, key-status, or signature verification.");
@@ -110,27 +111,28 @@ public sealed class EvidenceRevocationProviderAsyncClientV1
         CancellationToken cancellationToken = default)
     {
         ValidateRequest(request);
-        var json = JsonSerializer.Serialize(request, JsonOptions);
-        HttpResponseMessage response;
+        var json = JsonSerializer.Serialize(new
+        {
+            protocolVersion = request.ProtocolVersion,
+            operationId = request.OperationId,
+            scopeId = request.ScopeId,
+            keyId = request.KeyId,
+            reasonCode = request.ReasonCode,
+            expectedSequence = request.ExpectedSequence,
+            expectedHistoryHash = request.ExpectedHistoryHash,
+            requestNonce = request.RequestNonce,
+            requestedAt = DateTimeOffset.UtcNow,
+            authorizationContext = request.AuthorizationReferences
+        }, JsonOptions);
+        using var deadline = CreateDeadline(cancellationToken);
         try
         {
-            response = await SendAsync(
+            using var response = await SendAsync(
                 HttpMethod.Post,
                 $"v1/scopes/{Uri.EscapeDataString(request.ScopeId)}/operations",
                 json,
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new EvidenceRevocationOutcomeUnknownException(request.OperationId, exception);
-        }
-        catch (HttpRequestException exception)
-        {
-            throw new EvidenceRevocationOutcomeUnknownException(request.OperationId, exception);
-        }
+                deadline.Token).ConfigureAwait(false);
 
-        using (response)
-        {
             if (response.StatusCode == HttpStatusCode.Conflict)
             {
                 throw new InvalidOperationException("Provider rejected the expected checkpoint or operation ID as a conflict. No local state may be promoted.");
@@ -141,10 +143,18 @@ public sealed class EvidenceRevocationProviderAsyncClientV1
                 throw new UnauthorizedAccessException("Provider authorization failed. The request was not accepted.");
             }
 
-            await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-            var result = await ReadJsonAsync<EvidenceRevocationOperationResponseV1>(response, cancellationToken).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, deadline.Token).ConfigureAwait(false);
+            var result = await ReadJsonAsync<EvidenceRevocationOperationResponseV1>(response, deadline.Token).ConfigureAwait(false);
             VerifyCommittedResult(request, result);
             return result;
+        }
+        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new EvidenceRevocationOutcomeUnknownException(request.OperationId, exception);
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode is null)
+        {
+            throw new EvidenceRevocationOutcomeUnknownException(request.OperationId, exception);
         }
     }
 
@@ -153,13 +163,14 @@ public sealed class EvidenceRevocationProviderAsyncClientV1
         CancellationToken cancellationToken = default)
     {
         ValidateRequest(originalRequest);
+        using var deadline = CreateDeadline(cancellationToken);
         using var response = await SendAsync(
             HttpMethod.Get,
             $"v1/scopes/{Uri.EscapeDataString(originalRequest.ScopeId)}/operations/{Uri.EscapeDataString(originalRequest.OperationId)}",
             null,
-            cancellationToken).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        var result = await ReadJsonAsync<EvidenceRevocationOperationResponseV1>(response, cancellationToken).ConfigureAwait(false);
+            deadline.Token).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, deadline.Token).ConfigureAwait(false);
+        var result = await ReadJsonAsync<EvidenceRevocationOperationResponseV1>(response, deadline.Token).ConfigureAwait(false);
 
         if (string.Equals(result.Status, "committed", StringComparison.Ordinal))
         {
@@ -185,7 +196,8 @@ public sealed class EvidenceRevocationProviderAsyncClientV1
         }
 
         var committedEvent = result.Event;
-        if (!string.Equals(committedEvent.ProviderId, result.Receipt.ProviderId, StringComparison.Ordinal) ||
+        if (!string.Equals(committedEvent.ProviderId, _trust.ProviderId, StringComparison.Ordinal) ||
+            !string.Equals(committedEvent.ProviderId, result.Receipt.ProviderId, StringComparison.Ordinal) ||
             !string.Equals(committedEvent.ScopeId, request.ScopeId, StringComparison.Ordinal) ||
             !string.Equals(committedEvent.OperationId, request.OperationId, StringComparison.Ordinal) ||
             !string.Equals(committedEvent.KeyId, request.KeyId, StringComparison.Ordinal) ||
@@ -224,8 +236,6 @@ public sealed class EvidenceRevocationProviderAsyncClientV1
         string? json,
         CancellationToken cancellationToken)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_requestTimeout);
         using var request = new HttpRequestMessage(method, new Uri(_baseUri, relativePath));
         request.Headers.Accept.ParseAdd("application/json");
         if (json is not null)
@@ -238,11 +248,11 @@ public sealed class EvidenceRevocationProviderAsyncClientV1
             return await _httpClient.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
-                timeout.Token).ConfigureAwait(false);
+                cancellationToken).ConfigureAwait(false);
         }
-        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        catch (TaskCanceledException)
         {
-            throw new TimeoutException("Provider request exceeded its bounded deadline.", exception);
+            throw;
         }
     }
 
@@ -333,9 +343,21 @@ public sealed class EvidenceRevocationProviderAsyncClientV1
         }
     }
 
+    private CancellationTokenSource CreateDeadline(CancellationToken cancellationToken)
+    {
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(_requestTimeout);
+        return deadline;
+    }
+
     private static void ValidateRequest(EvidenceRevocationRequestV1 request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (!string.Equals(request.ProviderId, _trust.ProviderId, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Request provider ID does not match the pinned provider identity.", nameof(request));
+        }
+
         _ = EvidenceRevocationProviderProtocolV1.ComputeRequestDigest(request);
     }
 
