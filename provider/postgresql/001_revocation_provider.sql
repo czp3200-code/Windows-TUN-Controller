@@ -302,6 +302,7 @@ BEGIN
                AND grant_row.principal_id = p_principal_id
                AND grant_row.key_id = p_key_id
                AND grant_row.active
+               AND grant_row.policy_version = v_current_policy_version
                AND grant_row.valid_from <= p_commit_time
                AND (grant_row.valid_until IS NULL OR grant_row.valid_until > p_commit_time)
         );
@@ -317,7 +318,7 @@ BEGIN
            AND issued_at <= p_commit_time
            AND expires_at > p_commit_time
            AND consumed_by_operation_id IS NULL
-           AND policy_version = v_policy_version;
+           AND policy_version = v_current_policy_version;
 
         v_authorized := cardinality(coalesce(p_approval_refs, ARRAY[]::text[])) = v_approval_count
             AND v_distinct_approvers >= v_required_approvals;
