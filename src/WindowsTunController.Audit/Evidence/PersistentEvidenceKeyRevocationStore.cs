@@ -102,10 +102,11 @@ public sealed class PersistentEvidenceKeyRevocationStore
     }
 
     /// <summary>
-    /// Records revocation exactly once. Concurrent store instances reload state while
-    /// holding the same OS file lock, preventing lost updates and duplicate sequence IDs.
+    /// Appends a local journal record for isolated tests and controlled in-assembly
+    /// recovery tooling. This method does not authorize a revocation with an external
+    /// provider and must never be exposed as a production revocation API.
     /// </summary>
-    public long Revoke(string keyId, DateTimeOffset revokedAtUtc)
+    internal long Revoke(string keyId, DateTimeOffset revokedAtUtc)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
         if (!string.Equals(keyId, keyId.Trim(), StringComparison.Ordinal))
