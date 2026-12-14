@@ -252,3 +252,29 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/001_atomic_commit.sql
+      - name: Prepare concurrent append fixture
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/002_concurrent_setup.sql
+      - name: Race two appenders against the same checkpoint
+        shell: bash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -v operation_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -f provider/postgresql/tests/002_concurrent_append.sql > /tmp/provider-race-a.log 2>&1 &
+          pid_a=$!
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -v operation_id=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -f provider/postgresql/tests/002_concurrent_append.sql > /tmp/provider-race-b.log 2>&1 &
+          pid_b=$!
+          wait "$pid_a"
+          wait "$pid_b"
+          cat /tmp/provider-race-a.log
+          cat /tmp/provider-race-b.log
+          committed_count="$(grep -hE '^[[:space:]]*committed[[:space:]]*
+ /tmp/provider-race-a.log /tmp/provider-race-b.log | wc -l | tr -d ' ')"
+          conflict_count="$(grep -hE '^[[:space:]]*conflict[[:space:]]*
+ /tmp/provider-race-a.log /tmp/provider-race-b.log | wc -l | tr -d ' ')"
+          test "$committed_count" = "1"
+          test "$conflict_count" = "1"
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/003_concurrent_assert.sql
