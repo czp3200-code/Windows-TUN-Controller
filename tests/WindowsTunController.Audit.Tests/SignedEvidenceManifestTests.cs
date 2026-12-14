@@ -469,6 +469,21 @@ public sealed class SignedEvidenceManifestTests
     }
 
     [TestMethod]
+    public void Local_journal_inspection_helpers_are_not_public_api()
+    {
+        Assert.IsFalse(typeof(EvidenceRevocationAnchorValidation).IsPublic);
+
+        var publicMethods = typeof(PersistentEvidenceKeyRevocationStore)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .Select(method => method.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.IsFalse(publicMethods.Contains(nameof(PersistentEvidenceKeyRevocationStore.IsRevoked)));
+        Assert.IsFalse(publicMethods.Contains(nameof(PersistentEvidenceKeyRevocationStore.GetAnchorState)));
+        Assert.IsFalse(publicMethods.Contains(nameof(PersistentEvidenceKeyRevocationStore.GetHighWaterSequence)));
+    }
+
+    [TestMethod]
     public void External_anchor_read_contract_does_not_expose_sequence_hash_only_mutation()
     {
         var methods = typeof(IEvidenceRevocationHighWaterAnchor)
