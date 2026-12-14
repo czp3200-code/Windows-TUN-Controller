@@ -52,7 +52,7 @@ Response fields:
 - `sequence`: non-negative signed 64-bit integer.
 - `historyHash`: 32-byte SHA-256 digest encoded as lowercase hex.
 - `checkpointId`: unique immutable checkpoint identifier.
-- `issuedAt`, `expiresAt`: server timestamps.
+- `issuedAtUnixMs`, `expiresAtUnixMs`: signed 64-bit UTC Unix milliseconds assigned by the provider; `expiresAtUnixMs` must be greater than `issuedAtUnixMs` and the lifetime is bounded by client policy.
 - `signingKeyId`: provider signing-key identifier.
 - `signature`: signature over the canonical checkpoint envelope.
 
@@ -78,7 +78,7 @@ The provider authenticates the caller and evaluates policy independently. It ato
 Success returns a signed durable receipt binding:
 - provider ID, scope ID, operation ID, canonical event digest;
 - prior sequence/hash and resulting sequence/hash;
-- provider-assigned commit timestamp and immutable event ID;
+- provider-assigned commitTimeUnixMs and immutable event ID;
 - authorization policy/version and decision identifier;
 - signing key ID and signature.
 
@@ -135,7 +135,7 @@ The provider's checkpoint history hash is the chain hash after its stated sequen
 
 Event digest v1 is exactly:
 
-`SHA-256(ASCII("WTCR-REVOCATION-EVENT-V1\\0") || U16(protocolVersion) || STR(providerId) || STR(scopeId) || STR(operationId) || STR(keyId) || STR(reasonCode) || STR(principalId) || I64(expectedSequence) || B32(expectedHistoryHash) || I64(providerCommitTimeUnixMs) || I64(eventSequence))`
+`SHA-256(ASCII("WTCR-REVOCATION-EVENT-V1\\0") || U16(protocolVersion) || STR(providerId) || STR(scopeId) || STR(operationId) || STR(keyId) || STR(reasonCode) || STR(principalId) || I64(expectedSequence) || B32(expectedHistoryHash) || I64(providerCommitTimeUnixMsUnixMs) || I64(eventSequence))`
 
 There are no omitted or reordered fields. The provider derives principal ID from the authenticated identity, commit time from its trusted clock, and event sequence from the authoritative transaction; the caller cannot supply or override those fields.
 
