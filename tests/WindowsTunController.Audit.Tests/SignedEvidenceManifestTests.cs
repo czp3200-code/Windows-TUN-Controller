@@ -770,23 +770,6 @@ public sealed class SignedEvidenceManifestTests
             }
         }
 
-        public bool TryAdvance(long expectedCurrentSequence, string expectedCurrentHash, long newSequence, string newHash)
-        {
-            lock (_gate)
-            {
-                if (_state.Sequence != expectedCurrentSequence ||
-                    !string.Equals(_state.JournalHash, expectedCurrentHash, StringComparison.Ordinal) ||
-                    newSequence <= expectedCurrentSequence ||
-                    newHash is not { Length: 64 } ||
-                    !newHash.All(Uri.IsHexDigit))
-                {
-                    return false;
-                }
-
-                _state = new EvidenceRevocationAnchorState(newSequence, newHash);
-                return true;
-            }
-        }
     }
 
     private static TrustedEvidenceKeyRegistry CreateRegistry(string keyId, ECDsa key)
