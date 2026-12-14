@@ -252,6 +252,11 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/001_atomic_commit.sql
+      - name: Reject canonical event preimage mismatch
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/004_event_preimage_mismatch.sql
       - name: Prepare concurrent append fixture
         env:
           PGPASSWORD: postgres
