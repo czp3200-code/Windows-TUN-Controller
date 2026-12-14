@@ -38,7 +38,10 @@ public sealed record EvidenceRevocationEventV1(
 /// </summary>
 public static class EvidenceRevocationProviderProtocolV1
 {
+    private static readonly byte[] RequestDomain = Encoding.ASCII.GetBytes("WTCR-REVOCATION-REQUEST-V1\0");
     private static readonly byte[] EventDomain = Encoding.ASCII.GetBytes("WTCR-REVOCATION-EVENT-V1\0");
+    private static readonly byte[] GenesisDomain = Encoding.ASCII.GetBytes("WTCR-REVOCATION-GENESIS-V1\0");
+    private static readonly byte[] ChainDomain = Encoding.ASCII.GetBytes("WTCR-REVOCATION-CHAIN-V1\0");
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     /// <summary>Computes the scope-specific sequence-zero history hash.</summary>
