@@ -2,9 +2,9 @@ name: audit-ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, audit/external-anchor-no-local-promotion]
   pull_request:
-    branches: [main]
+    branches: [main, stage/evidence-verifier-b9-baseline]
 
 concurrency:
   group: audit-ci-${{ github.ref }}
@@ -219,3 +219,76 @@ jobs:
             }
           }
           "Watch JSONL records: $($watchRecords.Count) (10-second bounded session)"
+
+
+  postgres-provider-contract:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: revocation_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d revocation_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Apply provider schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/001_revocation_provider.sql
+      - name: Exercise atomic commit and adversarial SQL contract
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/001_atomic_commit.sql
+      - name: Reject canonical event preimage mismatch
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/004_event_preimage_mismatch.sql
+      - name: Prepare authorization row-lock fixtures
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/005_authorization_lock_fixture.sql
+      - name: Verify concurrent policy, grant and approval row locks
+        shell: bash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          bash provider/postgresql/tests/005_authorization_row_locks.sh
+      - name: Prepare concurrent append fixture
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/002_concurrent_setup.sql
+      - name: Race two appenders against the same checkpoint
+        shell: bash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -v operation_id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -f provider/postgresql/tests/002_concurrent_append.sql > /tmp/provider-race-a.log 2>&1 &
+          pid_a=$!
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -v operation_id=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -f provider/postgresql/tests/002_concurrent_append.sql > /tmp/provider-race-b.log 2>&1 &
+          pid_b=$!
+          wait "$pid_a"
+          wait "$pid_b"
+          cat /tmp/provider-race-a.log
+          cat /tmp/provider-race-b.log
+          committed_count="$(grep -h 'committed' /tmp/provider-race-a.log /tmp/provider-race-b.log | wc -l | tr -d ' ')"
+          conflict_count="$(grep -h 'conflict' /tmp/provider-race-a.log /tmp/provider-race-b.log | wc -l | tr -d ' ')"
+          test "$committed_count" = "1"
+          test "$conflict_count" = "1"
+          psql -h 127.0.0.1 -U postgres -d revocation_test -v ON_ERROR_STOP=1 -f provider/postgresql/tests/003_concurrent_assert.sql

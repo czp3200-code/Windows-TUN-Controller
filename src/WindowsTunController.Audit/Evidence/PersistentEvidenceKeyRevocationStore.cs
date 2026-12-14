@@ -5,30 +5,32 @@ using System.Text.Json;
 namespace WindowsTunController.Audit.Evidence;
 
 /// <summary>
-/// Independently protected monotonic checkpoint for the revocation journal.
-/// Implementations must provide atomic compare-and-advance semantics backed by a
-/// trust domain that an attacker cannot roll back together with the local journal.
+/// Read-only view of an independently protected monotonic checkpoint for the
+/// revocation journal. Advancing the checkpoint requires the future authorized-event
+/// provider protocol; a sequence/hash-only CAS is deliberately not exposed here.
 /// </summary>
 public sealed record EvidenceRevocationAnchorState(long Sequence, string JournalHash);
 
+/// <summary>
+/// Test seam for a local/in-process checkpoint source only.
+/// Do not implement this interface with a remote network provider: the current
+/// synchronous read is performed while the cooperative journal lock is held and
+/// has no cancellation or deadline contract. Production providers require a
+/// separate asynchronous protocol and must not perform network I/O under this lock.
+/// </summary>
 public interface IEvidenceRevocationHighWaterAnchor
 {
     EvidenceRevocationAnchorState ReadState();
-    bool TryAdvance(
-        long expectedCurrentSequence,
-        string expectedCurrentHash,
-        long newSequence,
-        string newHash);
 }
 
 /// <summary>
-/// Validates local journal state against an independent monotonic checkpoint.
-/// A local journal behind the anchor is rejected; a journal ahead of the anchor
-/// may advance it only through an atomic compare-and-advance operation.
+/// Validates that the local journal exactly matches the independently protected
+/// checkpoint. A local journal ahead of or behind the checkpoint is rejected.
+/// This recovery/validation method never advances the external anchor from local data.
 /// </summary>
-public static class EvidenceRevocationAnchorValidation
+internal static class EvidenceRevocationAnchorValidation
 {
-    public static bool ValidateAndAdvance(
+    public static bool ValidateSynchronizedState(
         PersistentEvidenceKeyRevocationStore store,
         IEvidenceRevocationHighWaterAnchor anchor)
     {
@@ -37,32 +39,16 @@ public static class EvidenceRevocationAnchorValidation
 
         var local = store.GetAnchorState();
         var anchored = anchor.ReadState();
-        if (anchored.Sequence < 0 ||
+        if (local.Sequence < 0 ||
+            anchored.Sequence < 0 ||
+            !IsValidHash(local.JournalHash) ||
             !IsValidHash(anchored.JournalHash) ||
-            local.Sequence < anchored.Sequence)
+            local.Sequence != anchored.Sequence)
         {
             return false;
         }
 
-        if (local.Sequence == anchored.Sequence)
-        {
-            return string.Equals(local.JournalHash, anchored.JournalHash, StringComparison.Ordinal);
-        }
-
-        if (anchor.TryAdvance(
-            anchored.Sequence,
-            anchored.JournalHash,
-            local.Sequence,
-            local.JournalHash))
-        {
-            var confirmed = anchor.ReadState();
-            return confirmed.Sequence == local.Sequence &&
-                string.Equals(confirmed.JournalHash, local.JournalHash, StringComparison.Ordinal);
-        }
-
-        var afterRace = anchor.ReadState();
-        return afterRace.Sequence == local.Sequence &&
-            string.Equals(afterRace.JournalHash, local.JournalHash, StringComparison.Ordinal);
+        return string.Equals(local.JournalHash, anchored.JournalHash, StringComparison.Ordinal);
 
         static bool IsValidHash(string value) =>
             value is { Length: 64 } && value.All(Uri.IsHexDigit);
@@ -95,16 +81,16 @@ public sealed class PersistentEvidenceKeyRevocationStore
         Directory.CreateDirectory(Path.GetDirectoryName(_journalPath)!);
     }
 
-    public long GetHighWaterSequence() => GetAnchorState().Sequence;
+    internal long GetHighWaterSequence() => GetAnchorState().Sequence;
 
-    public EvidenceRevocationAnchorState GetAnchorState()
+    internal EvidenceRevocationAnchorState GetAnchorState()
     {
         using var heldLock = AcquireLock();
         var state = ReadState();
         return new EvidenceRevocationAnchorState(state.Sequence, state.LastHash);
     }
 
-    public bool IsRevoked(string keyId)
+    internal bool IsRevoked(string keyId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
         using var heldLock = AcquireLock();
@@ -112,10 +98,45 @@ public sealed class PersistentEvidenceKeyRevocationStore
     }
 
     /// <summary>
-    /// Records revocation exactly once. Concurrent store instances reload state while
-    /// holding the same OS file lock, preventing lost updates and duplicate sequence IDs.
+    /// Reads the journal once and compares that exact in-memory state with the
+    /// independent checkpoint while holding the journal's process lock. The returned
+    /// revocation decision is derived from that same state; callers must not perform
+    /// a separate synchronization check followed by another journal read.
     /// </summary>
-    public long Revoke(string keyId, DateTimeOffset revokedAtUtc)
+    internal bool IsRevokedAtSynchronizedCheckpoint(
+        string keyId,
+        IEvidenceRevocationHighWaterAnchor anchor)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
+        ArgumentNullException.ThrowIfNull(anchor);
+
+        using var heldLock = AcquireLock();
+        var state = ReadState();
+        var anchored = anchor.ReadState();
+
+        if (state.Sequence < 0 ||
+            anchored.Sequence < 0 ||
+            !IsSha256Hex(state.LastHash) ||
+            !IsSha256Hex(anchored.JournalHash) ||
+            state.Sequence != anchored.Sequence ||
+            !string.Equals(state.LastHash, anchored.JournalHash, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Evidence key resolution is blocked because the local revocation journal does not match the independent checkpoint.");
+        }
+
+        // The decision is linearized at the provider checkpoint read above. A
+        // production provider must additionally define freshness/lease semantics for
+        // revocations committed concurrently after this read.
+        return state.RevokedKeyIds.Contains(keyId);
+    }
+
+    /// <summary>
+    /// Appends a local journal record for isolated tests and controlled in-assembly
+    /// recovery tooling. This method does not authorize a revocation with an external
+    /// provider and must never be exposed as a production revocation API.
+    /// </summary>
+    internal long Revoke(string keyId, DateTimeOffset revokedAtUtc)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
         if (!string.Equals(keyId, keyId.Trim(), StringComparison.Ordinal))
@@ -280,17 +301,23 @@ public sealed class PersistentRevocationAwareEvidenceKeyResolver :
 {
     private readonly ITrustedEvidenceKeyResolver _inner;
     private readonly PersistentEvidenceKeyRevocationStore _revocations;
+    private readonly IEvidenceRevocationHighWaterAnchor _anchor;
 
     public PersistentRevocationAwareEvidenceKeyResolver(
         ITrustedEvidenceKeyResolver inner,
-        PersistentEvidenceKeyRevocationStore revocations)
+        PersistentEvidenceKeyRevocationStore revocations,
+        IEvidenceRevocationHighWaterAnchor anchor)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _revocations = revocations ?? throw new ArgumentNullException(nameof(revocations));
+        _anchor = anchor ?? throw new ArgumentNullException(nameof(anchor));
     }
 
-    public bool IsRevoked(string keyId) => _revocations.IsRevoked(keyId);
+    public bool IsRevoked(string keyId) =>
+        _revocations.IsRevokedAtSynchronizedCheckpoint(keyId, _anchor);
 
     public ECDsa? ResolvePublicKey(string keyId) =>
-        _revocations.IsRevoked(keyId) ? null : _inner.ResolvePublicKey(keyId);
+        _revocations.IsRevokedAtSynchronizedCheckpoint(keyId, _anchor)
+            ? null
+            : _inner.ResolvePublicKey(keyId);
 }
