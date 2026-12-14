@@ -2,18 +2,40 @@
 
 Status: engineering gate / audit findings. This document is not an implemented HTTP service and does not claim production readiness.
 
-## 2026-12-14 implementation follow-up — validation pending
+## Superseding validation status — 2026-12-14
 
-A candidate database-side correction has now been pushed to this PR branch:
+This section supersedes the earlier “validation pending” paragraph and the earlier baseline reference below. Those statements describe the pre-fix state and must not be read as the current result.
 
-- `key_policies` rows are selected with `FOR SHARE` and matching `scope_revokers` rows are selected and locked with `FOR SHARE` through transaction completion.
-- Supplied approval rows are locked in deterministic `approval_ref` order with `FOR UPDATE`; every reference is checked for exact scope/key, requester separation, policy version, validity window and unused state before consumption.
-- PostgreSQL reconstructs the protocol-v1 event preimage from the structured authoritative arguments and rejects a byte mismatch before hashing or writing the event.
-- A negative SQL contract test and CI step now exercise a changed event-field/preimage mismatch.
+- Current PR #6 head: `0db3c6b40a566bbeb0bae7577977d0f17bd1fd8b`.
+- Exact-head GitHub Actions run: [49261865770](https://github.com/czp3200-code/Windows-TUN-Controller/actions/runs/49261865770), completed successfully.
+- Windows and Ubuntu build/test jobs passed.
+- PostgreSQL 16 schema, atomicity, concurrent append, event-preimage mismatch, and authorization-row-lock tests passed.
+- `005_authorization_row_locks.sh` uses independent PostgreSQL sessions and a real held transaction lock; policy, revoker-grant, and approval-row mutations are shown to block while the corresponding authorization locks are held.
+- `004_event_preimage_mismatch.sql` proves a changed authoritative event field/preimage is rejected with no partial event/operation/head writes.
 
-This is an implementation candidate, **not a closed security gate**. The current-head PostgreSQL/Windows/Ubuntu CI run must pass, and dedicated two-session races for policy/grant mutation and approval-row mutation still need to prove that the locks are held through commit. Do not implement or expose the ASP.NET Core Host until those tests pass and the resulting commit is independently reviewed.
+**Decision:** the two database prerequisites that blocked beginning Host implementation are now satisfied by current-head CI evidence. ASP.NET Core Host implementation may begin. This does **not** authorize production exposure, deployment, or certification.
 
-Baseline: PR #6 head `171a183b39d5d9b724f053c15b76ee34d2935e7d`.
+The current repository still contains only this gate document under `provider/aspnetcore/`; no ASP.NET Core Host project or HTTP endpoint implementation exists yet.
+
+## Next implementation boundary
+
+Build a separate, minimal ASP.NET Core provider-host project. Keep it disabled by default and bind development/test execution to loopback only. Do not add a public listener, production deployment manifest, permissive certificate callback, caller-controlled principal, unauthenticated approval endpoint, or development key presented as production custody.
+
+Implementation should be staged in this order:
+
+1. Define host project and dependency boundaries without changing the existing Windows read-only collector or CLI behavior.
+2. Implement strict protocol-v1 request/response parsing and bounded request handling.
+3. Implement mandatory mTLS validation and explicit certificate-thumbprint/SAN-to-principal mapping; fail closed for missing, invalid, revoked, ambiguous, or unmapped identities.
+4. Implement a dedicated non-owner PostgreSQL runtime role with parameterized Npgsql access and no direct DML on authoritative tables.
+5. Implement checkpoint and operation replay reads from durable rows; preserve original immutable event/receipt fields on replay.
+6. Add an `IProviderReceiptSigner` abstraction. Tests use isolated ephemeral keys only; production requires a separately managed non-exportable KMS/HSM key.
+7. Add host integration tests for authentication, identity mapping, request validation, SQL status mapping, idempotency, lost-response recovery, and fail-closed behavior.
+
+The independent monotonic witness, production KMS/HSM custody, independently authenticated approval provisioning, separate trust-domain deployment, and restore/rollback verification remain production blockers. Do not claim these are implemented by the database CI.
+
+## Historical pre-fix findings
+
+The remaining sections below preserve the original audit rationale and acceptance contract. Their descriptions of unlocked authorization reads and unverified event preimages refer to the earlier pre-fix baseline; the current SQL implementation and current-head CI results above supersede those descriptions where they conflict.
 
 ## 1. Decision
 
