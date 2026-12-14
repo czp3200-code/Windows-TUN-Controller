@@ -15,6 +15,26 @@ public sealed class SignedEvidenceManifestTests
         "{\"type\":\"baseline\",\"schemaVersion\":1}");
 
     [TestMethod]
+    public void Protocol_v1_history_hash_matches_the_normative_genesis_and_chain_vectors()
+    {
+        var genesis = EvidenceRevocationProviderProtocolV1.ComputeGenesisHash(
+            "provider.test",
+            "repo:owner/name");
+        var eventDigest = Convert.FromHexString(
+            "B12F4CAC201E8C86712A2F3701A0E450C1BB12CE5254E4531E7709A277918CAB");
+        var next = EvidenceRevocationProviderProtocolV1.ComputeHistoryHash(
+            Convert.ToHexString(genesis).ToLowerInvariant(),
+            eventDigest);
+
+        Assert.AreEqual(
+            "64F208D1C2328FC862D1A9EDA0BFABF06A313847CA5C5F3E6B56BF2F992A57BE",
+            Convert.ToHexString(genesis));
+        Assert.AreEqual(
+            "E5F035FA7D9C2C5F5B3823C318C3AAA0A9810DB8EEEB8E60DB2BF3F9D8813B86",
+            Convert.ToHexString(next));
+    }
+
+    [TestMethod]
     public void Protocol_v1_request_digest_matches_the_normative_idempotency_vector()
     {
         var value = new EvidenceRevocationRequestV1(
