@@ -8,7 +8,7 @@ Baseline: `b9de6165fe6e74c91def57c7b4f5e780947f5b89`.
 
 The baseline implementation at `b9de6165fe6e74c91def57c7b4f5e780947f5b89` allowed a local journal ahead of the anchor to attempt promotion through compare-and-swap. CAS prevented stale concurrent writes, but did not establish that the proposed local suffix contained independently authorized revocation events.
 
-This branch removes that recovery behavior: `ValidateSynchronizedState` now accepts only an exact local/anchor sequence-and-hash match. A local-ahead suffix is rejected and cannot promote the anchor. The provider interface's advance operation is reserved for a future explicit append path that independently authenticates and authorizes the exact revocation event.
+This branch removes that recovery behavior: `ValidateSynchronizedState` now accepts only an exact local/anchor sequence-and-hash match. A local-ahead suffix is rejected and cannot promote the anchor. The read-only checkpoint interface exposes no mutation operation. A future authorized-event provider must be a separate contract that independently authenticates and authorizes each exact revocation event.
 
 Therefore, **local-ahead is not proof of legitimate progress**. Startup and recovery validation must never promote the anchor from local journal data.
 
@@ -24,7 +24,7 @@ This narrows the local TOCTOU window but is **not** a complete production consis
 
 The current repository's CLI entry point does not construct or use this evidence-key resolver; the revocation store/resolver are isolated evidence-verification components and tests, not an integrated production revocation service. The local `Revoke` append method is therefore now assembly-internal (the test assembly has explicit friend access) and documented as a local-only test/recovery primitive. A public caller must not be able to treat a local JSONL append as an authorized revocation operation.
 
-There is currently **no production authorized-append path**. Do not add one by simply calling `TryAdvance` after `Revoke`: that creates a crash window and still leaves the provider unable to prove the event's authorization. A correct implementation needs a provider contract that accepts a canonical event plus stable operation ID and expected prior checkpoint, returns a durable authenticated receipt, supports lookup/replay by operation ID, and exposes authoritative history for rebuilding the local mirror. Until that contract and a real provider exist, revocation writes remain unavailable to production callers and the resolver remains an isolated fail-closed component.
+There is currently **no production authorized-append path**. Do not reintroduce a sequence/hash-only `TryAdvance` operation or call it after a local append: that creates a crash window and still leaves the provider unable to prove the event's authorization. A correct implementation needs a provider contract that accepts a canonical event plus stable operation ID and expected prior checkpoint, returns a durable authenticated receipt, supports lookup/replay by operation ID, and exposes authoritative history for rebuilding the local mirror. Until that contract and a real provider exist, revocation writes remain unavailable to production callers and the resolver remains an isolated fail-closed component.
 
 ## Required authority model
 
@@ -54,7 +54,7 @@ These operations must not permit a journal replacement or stale in-memory snapsh
 
 ## Concrete provider protocol required before implementation
 
-The current `IEvidenceRevocationHighWaterAnchor` is intentionally too small to serve as a production provider API. It exposes only a checkpoint read and compare-and-advance operation; it cannot represent authorization, durable operation identity, receipts, authoritative history, bounded freshness, or cancellation/timeouts. Do not treat an implementation of this interface alone as production-ready.
+The current `IEvidenceRevocationHighWaterAnchor` is intentionally read-only and too small to serve as a production provider API. It exposes only a checkpoint read; it cannot represent authorization, durable operation identity, receipts, authoritative history, bounded freshness, or cancellation/timeouts. Do not treat an implementation of this interface alone as production-ready.
 
 A production protocol should expose four distinct operations:
 
