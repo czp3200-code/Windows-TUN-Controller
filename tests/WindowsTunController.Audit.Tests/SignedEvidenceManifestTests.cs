@@ -719,6 +719,31 @@ public sealed class SignedEvidenceManifestTests
         }
     }
 
+    [TestMethod]
+    public void Persistent_key_resolver_rejects_malformed_external_checkpoint()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
+        var journal = Path.Combine(directory, "revocations.jsonl");
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var registry = CreateRegistry("test-key", key);
+            var store = new PersistentEvidenceKeyRevocationStore(journal);
+            var anchor = new TestHighWaterAnchor(0, "not-a-sha256-hash");
+            var resolver = new PersistentRevocationAwareEvidenceKeyResolver(registry, store, anchor);
+
+            Assert.ThrowsException<InvalidOperationException>(() => resolver.IsRevoked("test-key"));
+            Assert.ThrowsException<InvalidOperationException>(() => resolver.ResolvePublicKey("test-key"));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static byte[] CreateArtifactArchive(byte[] evidence)
     {
         using var stream = new MemoryStream();
