@@ -413,3 +413,35 @@ BEGIN
     END IF;
 END;
 $$;
+
+
+-- The database primitive must reject a null expected sequence before creating
+-- a scope head or recording any operation.
+DO $$
+BEGIN
+    BEGIN
+        PERFORM *
+          FROM revocation.commit_operation_v1(
+            'provider.test',
+            'repo:null-sequence',
+            decode('33445566778899aabbccddeeff001122', 'hex'),
+            decode('01', 'hex'),
+            NULL,
+            decode(repeat('00', 32), 'hex'),
+            'key-null-sequence',
+            'compromise',
+            'spiffe://example.test/workload/revoker',
+            ARRAY[]::text[],
+            gen_random_uuid(),
+            1,
+            clock_timestamp(),
+            'policy-v1',
+            'decision-null-sequence',
+            decode('01', 'hex'));
+
+        RAISE EXCEPTION 'null expected sequence was unexpectedly accepted';
+    EXCEPTION WHEN SQLSTATE '22023' THEN
+        NULL;
+    END;
+END;
+$$;
