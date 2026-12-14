@@ -2,9 +2,9 @@ name: audit-ci
 
 on:
   push:
-    branches: [main, audit/external-anchor-no-local-promotion]
+    branches: [main, audit/external-anchor-no-local-promotion, work/provider-host-foundation]
   pull_request:
-    branches: [main, stage/evidence-verifier-b9-baseline]
+    branches: [main, stage/evidence-verifier-b9-baseline, audit/external-anchor-no-local-promotion]
 
 concurrency:
   group: audit-ci-${{ github.ref }}
