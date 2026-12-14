@@ -600,7 +600,7 @@ public sealed class SignedEvidenceManifestTests
             store.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T11:00:00Z"));
             var anchor = new TestHighWaterAnchor(2, new string('0', 64));
 
-            Assert.IsFalse(EvidenceRevocationAnchorValidation.ValidateAndAdvance(store, anchor));
+            Assert.IsFalse(EvidenceRevocationAnchorValidation.ValidateSynchronizedState(store, anchor));
             Assert.AreEqual(2L, anchor.ReadState().Sequence);
             Assert.AreEqual(1L, store.GetHighWaterSequence());
         }
@@ -614,7 +614,7 @@ public sealed class SignedEvidenceManifestTests
     }
 
     [TestMethod]
-    public void Independent_high_water_anchor_advances_only_with_compare_and_swap()
+    public void Independent_high_water_anchor_rejects_unanchored_local_suffix_without_promoting_it()
     {
         var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
         var journal = Path.Combine(directory, "revocations.jsonl");
@@ -622,12 +622,18 @@ public sealed class SignedEvidenceManifestTests
         {
             var store = new PersistentEvidenceKeyRevocationStore(journal);
             store.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T11:00:00Z"));
-            store.Revoke("key-b", DateTimeOffset.Parse("2026-12-13T11:01:00Z"));
-            var anchor = new TestHighWaterAnchor(1, store.GetAnchorState().JournalHash);
+            var anchored = store.GetAnchorState();
+            var anchor = new TestHighWaterAnchor(anchored.Sequence, anchored.JournalHash);
 
-            Assert.IsTrue(EvidenceRevocationAnchorValidation.ValidateAndAdvance(store, anchor));
-            Assert.AreEqual(2L, anchor.ReadState().Sequence);
-            Assert.AreEqual(store.GetAnchorState().JournalHash, anchor.ReadState().JournalHash);
+            // This is a structurally valid local append, but it has no independent
+            // provider authorization and therefore must not promote the checkpoint.
+            store.Revoke("key-b", DateTimeOffset.Parse("2026-12-13T11:01:00Z"));
+            var local = store.GetAnchorState();
+
+            Assert.IsFalse(EvidenceRevocationAnchorValidation.ValidateSynchronizedState(store, anchor));
+            Assert.AreEqual(anchored.Sequence, anchor.ReadState().Sequence);
+            Assert.AreEqual(anchored.JournalHash, anchor.ReadState().JournalHash);
+            Assert.AreEqual(anchored.Sequence + 1, local.Sequence);
         }
         finally
         {
@@ -649,7 +655,7 @@ public sealed class SignedEvidenceManifestTests
             store.Revoke("key-a", DateTimeOffset.Parse("2026-12-13T11:00:00Z"));
             var anchor = new TestHighWaterAnchor(1, new string('A', 64));
 
-            Assert.IsFalse(EvidenceRevocationAnchorValidation.ValidateAndAdvance(store, anchor));
+            Assert.IsFalse(EvidenceRevocationAnchorValidation.ValidateSynchronizedState(store, anchor));
             Assert.AreEqual(1L, anchor.ReadState().Sequence);
             Assert.AreEqual(new string('A', 64), anchor.ReadState().JournalHash);
         }
