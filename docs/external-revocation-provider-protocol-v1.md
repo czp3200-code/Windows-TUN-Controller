@@ -120,6 +120,19 @@ Primitive encodings:
 - `STR(s)`: NFC-normalize the string, encode as strict UTF-8, then prefix with a 4-byte unsigned big-endian byte length. Reject invalid Unicode, over-limit values, and embedded NUL. Provider/scope/key/operation/principal identifiers are ASCII-only.
 - Domain separators are the exact ASCII bytes shown below, including the trailing NUL byte.
 
+The idempotency request digest is distinct from the committed event digest because provider-assigned principal, commit time and sequence do not exist at submission time. Its v1 preimage is:
+
+`ASCII("WTCR-REVOCATION-REQUEST-V1\\0") || U16(protocolVersion) || STR(providerId) || STR(scopeId) || STR(operationId) || STR(keyId) || STR(reasonCode) || I64(expectedSequence) || B32(expectedHistoryHash) || STR(requestNonce) || U16(authorizationReferenceCount) || STR(authorizationReference[0]) ... STR(authorizationReference[n-1])`
+
+Authorization references are unique, ASCII identifiers sorted by their unsigned UTF-8 byte sequence. The count is limited to 64. Empty authorization references are represented by a zero count. `requestedAt` and free-form explanatory text are excluded because they are advisory and must not affect authorization. The provider derives the authenticated principal from the transport identity and records it in the committed event. The provider MUST persist this request digest with the operation ID before it can return a terminal result.
+
+The authoritative history hash is a separate chain over committed event digests:
+
+- Genesis: `SHA-256(ASCII("WTCR-REVOCATION-GENESIS-V1\\0") || STR(providerId) || STR(scopeId))`.
+- Event N: `SHA-256(ASCII("WTCR-REVOCATION-CHAIN-V1\\0") || B32(previousHistoryHash) || B32(eventDigestN))`.
+
+The provider's checkpoint history hash is the chain hash after its stated sequence. Sequence zero uses the genesis hash. A client recomputes this chain from verified events; it never trusts a caller-supplied history hash.
+
 Event digest v1 is exactly:
 
 `SHA-256(ASCII("WTCR-REVOCATION-EVENT-V1\\0") || U16(protocolVersion) || STR(providerId) || STR(scopeId) || STR(operationId) || STR(keyId) || STR(reasonCode) || STR(principalId) || I64(expectedSequence) || B32(expectedHistoryHash) || I64(providerCommitTimeUnixMs) || I64(eventSequence))`
