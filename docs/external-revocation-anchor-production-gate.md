@@ -52,6 +52,45 @@ The production resolver must define and test the consistency boundary between:
 
 These operations must not permit a journal replacement or stale in-memory snapshot between validation and key acceptance. If the implementation cannot maintain that boundary (including across process restart and privileged local tampering), it must fail closed. Any cached provider checkpoint needs an explicit expiry/lease and a rollback-resistant invalidation strategy; an ordinary local timestamp or cache file is not sufficient.
 
+## Concrete provider protocol required before implementation
+
+The current `IEvidenceRevocationHighWaterAnchor` is intentionally too small to serve as a production provider API. It exposes only a checkpoint read and compare-and-advance operation; it cannot represent authorization, durable operation identity, receipts, authoritative history, bounded freshness, or cancellation/timeouts. Do not treat an implementation of this interface alone as production-ready.
+
+A production protocol should expose four distinct operations:
+
+1. **Read checkpoint/snapshot** — return provider identity, monotonically increasing sequence, canonical history hash, version, server time, and an authenticated snapshot or lease. The lease must state its expiry and maximum staleness. The caller must verify provider identity and signature, not merely trust deserialized fields.
+2. **Append authorized event** — accept a canonical event, stable operation ID, and exact expected prior sequence/hash. The provider authenticates the principal and independently evaluates authorization policy before committing. The operation must be atomic and linearizable.
+3. **Resolve operation** — look up the stable operation ID after timeout, process crash, or lost response. Same ID + same canonical payload returns the original durable result; same ID + different payload is rejected as an idempotency conflict.
+4. **Read authoritative history** — return verifiable event pages/checkpoints sufficient to rebuild a local mirror after rollback, corruption, or a partial local write. History pagination must be bound to a stable checkpoint so pages cannot be mixed across versions.
+
+### Canonical event and receipt binding
+
+At minimum, the canonical event must bind:
+- protocol/schema version;
+- stable operation ID;
+- key identifier and revocation scope;
+- controlled reason code (free-form text is supplementary, not authorization);
+- requesting principal and authorization context;
+- expected prior sequence and prior history hash;
+- provider-assigned commit time and resulting sequence.
+
+Canonicalization must be deterministic and versioned. The provider receipt must authenticate the exact canonical event digest, operation ID, prior checkpoint, resulting checkpoint, provider identity, and commit result. A receipt for one event must not be reusable for another event, key, scope, or checkpoint. Client-supplied timestamps and caller-authored journal hashes are not proof of authorization.
+
+### Authorization and trust separation
+
+The provider must decide whether the requesting principal may revoke the specified key/scope. A local process holding a general-purpose append credential that can revoke arbitrary keys does not create meaningful independence from a compromised local process. Prefer narrowly scoped identities, approval/quorum policy for high-impact revocations, credential isolation, rotation, audit logs, and an emergency deny/recovery procedure. The exact policy must be part of the threat model and independently tested.
+
+### Freshness and use-time contract
+
+A checkpoint read alone cannot guarantee that no revocation commits between the read and key use. The provider and verifier must choose and enforce one explicit model:
+- a short-lived authenticated lease with a defined maximum revocation propagation delay; or
+- a serialized provider-side authorization/use operation; or
+- another formally bounded consistency mechanism with an explicit stale-state failure policy.
+
+The verifier must reject expired, malformed, wrong-audience, wrong-provider, rolled-back, or unverifiable snapshots. Network timeout, provider unavailability, and unknown operation outcomes must fail closed for evidence acceptance. The synchronous `ReadState()` interface currently has no cancellation or bounded-time contract and is not suitable as a production remote-provider interface.
+
+These are protocol requirements, not implemented features. A test double can validate client behavior but cannot establish provider durability, identity, authorization, isolation, or availability guarantees.
+
 ## Safe state transition
 
 For local state L and authoritative anchor A:
