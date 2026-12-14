@@ -285,12 +285,12 @@ BEGIN
     INSERT INTO revocation.key_policies
         (scope_id, key_id, required_approvals, allowed_reason_codes, policy_version, active)
     VALUES
-        (v_scope_id, 'key-crash, 0, ARRAY['compromise'], 'policy-v1', true);
+        (v_scope_id, 'key-crash', 0, ARRAY['compromise'], 'policy-v1', true);
 
     INSERT INTO revocation.scope_revokers
         (scope_id, principal_id, key_id, active, valid_from, valid_until, policy_version)
     VALUES
-        (v_scope_id, principal_id, 'key-crash, true,
+        (v_scope_id, principal_id, 'key-crash', true,
          clock_timestamp() - interval '5 minutes', NULL, 'policy-v1');
 
     request_preimage :=
