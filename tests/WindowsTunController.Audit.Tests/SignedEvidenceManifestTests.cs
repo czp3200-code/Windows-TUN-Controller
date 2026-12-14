@@ -668,6 +668,42 @@ public sealed class SignedEvidenceManifestTests
         }
     }
 
+    [TestMethod]
+    public void Persistent_key_resolver_fails_closed_when_local_journal_is_not_anchored()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wintun-audit-" + Guid.NewGuid().ToString("N"));
+        var journal = Path.Combine(directory, "revocations.jsonl");
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var registry = CreateRegistry("test-key", key);
+            var store = new PersistentEvidenceKeyRevocationStore(journal);
+            store.Revoke("revoked-key", DateTimeOffset.Parse("2026-12-13T11:00:00Z"));
+            var anchored = store.GetAnchorState();
+            var anchor = new TestHighWaterAnchor(anchored.Sequence, anchored.JournalHash);
+            var resolver = new PersistentRevocationAwareEvidenceKeyResolver(registry, store, anchor);
+
+            Assert.IsFalse(resolver.IsRevoked("test-key"));
+            using (var resolved = resolver.ResolvePublicKey("test-key"))
+            {
+                Assert.IsNotNull(resolved);
+            }
+
+            // A valid local-only suffix must block the actual key-resolution path,
+            // not merely fail an independently invoked validation helper.
+            store.Revoke("unapproved-key", DateTimeOffset.Parse("2026-12-13T11:01:00Z"));
+            Assert.ThrowsException<InvalidOperationException>(() => resolver.IsRevoked("test-key"));
+            Assert.ThrowsException<InvalidOperationException>(() => resolver.ResolvePublicKey("test-key"));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static byte[] CreateArtifactArchive(byte[] evidence)
     {
         using var stream = new MemoryStream();
