@@ -6,11 +6,11 @@ Baseline: `b9de6165fe6e74c91def57c7b4f5e780947f5b89`.
 
 ## Finding
 
-The current `EvidenceRevocationAnchorValidation.ValidateAndAdvance` accepts a local journal whose sequence is ahead of the anchor and attempts to promote the anchor using the local sequence and hash.
+The baseline implementation at `b9de6165fe6e74c91def57c7b4f5e780947f5b89` allowed a local journal ahead of the anchor to attempt promotion through compare-and-swap. CAS prevented stale concurrent writes, but did not establish that the proposed local suffix contained independently authorized revocation events.
 
-Compare-and-swap protects the anchor from concurrent stale writes, but it does not establish that the proposed local suffix represents authorized revocation events. A privileged local attacker who can rewrite the journal and invoke the promotion path may be able to submit a fabricated higher sequence/hash and make that state the new anchor. A monotonic counter alone does not solve this authorization problem.
+This branch removes that recovery behavior: `ValidateSynchronizedState` now accepts only an exact local/anchor sequence-and-hash match. A local-ahead suffix is rejected and cannot promote the anchor. The provider interface's advance operation is reserved for a future explicit append path that independently authenticates and authorizes the exact revocation event.
 
-Therefore, **local-ahead must not be treated as proof of legitimate progress**. Recovery/validation must never promote the anchor merely because the local journal is internally hash-consistent.
+Therefore, **local-ahead is not proof of legitimate progress**. Startup and recovery validation must never promote the anchor from local journal data.
 
 ## Required authority model
 
@@ -66,6 +66,7 @@ This gate is complete only when a concrete provider and its threat model are sel
 
 Until then:
 - the in-memory high-water test double remains test-only;
+- local-ahead promotion is rejected by the new validation path;
 - the local hash chain remains corruption evidence, not privileged-attacker anti-rollback;
 - production external anchoring remains NOT IMPLEMENTED;
 - production certification remains HOLD / UNKNOWN.
