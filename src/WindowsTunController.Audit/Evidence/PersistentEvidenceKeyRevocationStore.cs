@@ -12,7 +12,7 @@ namespace WindowsTunController.Audit.Evidence;
 public sealed record EvidenceRevocationAnchorState(long Sequence, string JournalHash);
 
 /// <summary>
-/// Test seam for a bounded, local/in-process checkpoint source only.
+/// Test seam for a local/in-process checkpoint source only.
 /// Do not implement this interface with a remote network provider: the current
 /// synchronous read is performed while the cooperative journal lock is held and
 /// has no cancellation or deadline contract. Production providers require a
