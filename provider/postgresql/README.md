@@ -73,6 +73,7 @@ The PostgreSQL 16 contract job applies the migration and executes:
 
 - `001_atomic_commit.sql`: first commit, same-operation replay, same operation ID with changed request digest, stale checkpoint, missing authorization policy, immutable event update rejection, null expected-sequence rejection, rollback before transaction commit followed by retry, and replay after commit to model a lost response.
 - `002_concurrent_setup.sql` plus two independent `psql` sessions running `002_concurrent_append.sql`: both contenders start from the same sequence/hash. Exactly one must commit and exactly one must receive a stale-checkpoint conflict. `003_concurrent_assert.sql` checks the persisted head and event/operation counts.
+- `005_authorization_lock_fixture.sql` plus `005_authorization_row_locks.sh`: independent PostgreSQL sessions prove that concurrent policy deactivation, revoker-grant deactivation, and approval consumption are blocked while their corresponding `FOR SHARE` / `FOR UPDATE` row locks are held.
 
 The .NET test suite separately covers canonical request/event/history vectors, pinned P-256 checkpoint and receipt signatures, wrong provider/scope, altered fields, expired checkpoints, revoked signing keys, forged signatures, and an asynchronous POST timeout reported as an unknown outcome.
 
