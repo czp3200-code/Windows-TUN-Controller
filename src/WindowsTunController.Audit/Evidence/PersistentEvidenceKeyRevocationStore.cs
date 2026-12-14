@@ -102,6 +102,40 @@ public sealed class PersistentEvidenceKeyRevocationStore
     }
 
     /// <summary>
+    /// Reads the journal once and compares that exact in-memory state with the
+    /// independent checkpoint while holding the journal's process lock. The returned
+    /// revocation decision is derived from that same state; callers must not perform
+    /// a separate synchronization check followed by another journal read.
+    /// </summary>
+    internal bool IsRevokedAtSynchronizedCheckpoint(
+        string keyId,
+        IEvidenceRevocationHighWaterAnchor anchor)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
+        ArgumentNullException.ThrowIfNull(anchor);
+
+        using var heldLock = AcquireLock();
+        var state = ReadState();
+        var anchored = anchor.ReadState();
+
+        if (state.Sequence < 0 ||
+            anchored.Sequence < 0 ||
+            !IsSha256Hex(state.LastHash) ||
+            !IsSha256Hex(anchored.JournalHash) ||
+            state.Sequence != anchored.Sequence ||
+            !string.Equals(state.LastHash, anchored.JournalHash, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Evidence key resolution is blocked because the local revocation journal does not match the independent checkpoint.");
+        }
+
+        // The decision is linearized at the provider checkpoint read above. A
+        // production provider must additionally define freshness/lease semantics for
+        // revocations committed concurrently after this read.
+        return state.RevokedKeyIds.Contains(keyId);
+    }
+
+    /// <summary>
     /// Appends a local journal record for isolated tests and controlled in-assembly
     /// recovery tooling. This method does not authorize a revocation with an external
     /// provider and must never be exposed as a production revocation API.
@@ -283,24 +317,11 @@ public sealed class PersistentRevocationAwareEvidenceKeyResolver :
         _anchor = anchor ?? throw new ArgumentNullException(nameof(anchor));
     }
 
-    public bool IsRevoked(string keyId)
-    {
-        EnsureSynchronizedState();
-        return _revocations.IsRevoked(keyId);
-    }
+    public bool IsRevoked(string keyId) =>
+        _revocations.IsRevokedAtSynchronizedCheckpoint(keyId, _anchor);
 
-    public ECDsa? ResolvePublicKey(string keyId)
-    {
-        EnsureSynchronizedState();
-        return _revocations.IsRevoked(keyId) ? null : _inner.ResolvePublicKey(keyId);
-    }
-
-    private void EnsureSynchronizedState()
-    {
-        if (!EvidenceRevocationAnchorValidation.ValidateSynchronizedState(_revocations, _anchor))
-        {
-            throw new InvalidOperationException(
-                "Evidence key resolution is blocked because the local revocation journal does not match the independent checkpoint.");
-        }
-    }
+    public ECDsa? ResolvePublicKey(string keyId) =>
+        _revocations.IsRevokedAtSynchronizedCheckpoint(keyId, _anchor)
+            ? null
+            : _inner.ResolvePublicKey(keyId);
 }
