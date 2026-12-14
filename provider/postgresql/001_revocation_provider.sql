@@ -196,13 +196,18 @@ BEGIN
        OR p_scope_id IS NULL OR length(p_scope_id) = 0 OR length(p_scope_id) > 1024
        OR p_operation_id IS NULL OR octet_length(p_operation_id) <> 16
        OR p_request_preimage IS NULL OR octet_length(p_request_preimage) = 0
+       OR p_expected_sequence IS NULL
        OR p_expected_sequence < 0
+       OR p_expected_sequence = 9223372036854775807
        OR p_expected_history_hash IS NULL OR octet_length(p_expected_history_hash) <> 32
        OR p_key_id IS NULL OR length(p_key_id) = 0
        OR p_reason_code IS NULL OR length(p_reason_code) = 0
        OR p_principal_id IS NULL OR length(p_principal_id) = 0
        OR p_event_id IS NULL
        OR p_event_sequence IS NULL
+       OR p_event_sequence <= 0
+       OR octet_length(p_request_preimage) > 65536
+       OR octet_length(p_event_preimage) > 16384
        OR p_commit_time IS NULL
        OR p_policy_version IS NULL OR length(p_policy_version) = 0
        OR p_decision_id IS NULL OR length(p_decision_id) = 0
