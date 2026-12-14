@@ -41,6 +41,35 @@ public static class EvidenceRevocationProviderProtocolV1
     private static readonly byte[] EventDomain = Encoding.ASCII.GetBytes("WTCR-REVOCATION-EVENT-V1\0");
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
+    /// <summary>Computes the scope-specific sequence-zero history hash.</summary>
+    public static byte[] ComputeGenesisHash(string providerId, string scopeId)
+    {
+        ValidateIdentifier(providerId, nameof(providerId));
+        ValidateIdentifier(scopeId, nameof(scopeId));
+
+        using var stream = new MemoryStream();
+        stream.Write(GenesisDomain);
+        WriteString(stream, providerId);
+        WriteString(stream, scopeId);
+        return SHA256.HashData(stream.ToArray());
+    }
+
+    /// <summary>Computes the next authoritative history hash from a verified event digest.</summary>
+    public static byte[] ComputeHistoryHash(string previousHistoryHash, ReadOnlySpan<byte> eventDigest)
+    {
+        ValidateLowerHex(previousHistoryHash, 64, nameof(previousHistoryHash));
+        if (eventDigest.Length != 32)
+        {
+            throw new ArgumentException("Event digest must contain exactly 32 bytes.", nameof(eventDigest));
+        }
+
+        using var stream = new MemoryStream();
+        stream.Write(ChainDomain);
+        stream.Write(Convert.FromHexString(previousHistoryHash));
+        stream.Write(eventDigest);
+        return SHA256.HashData(stream.ToArray());
+    }
+
     /// <summary>
     /// Computes the idempotency digest for a submitted request. Authorization
     /// references are canonicalized in ordinal ASCII order and must be unique.
