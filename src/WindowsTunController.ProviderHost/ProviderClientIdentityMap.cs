@@ -58,18 +58,16 @@ public sealed class ProviderClientIdentityMap
 
     public static string NormalizeThumbprint(string? thumbprint)
     {
-        if (string.IsNullOrWhiteSpace(thumbprint))
+        if (string.IsNullOrEmpty(thumbprint) ||
+            thumbprint.Length != 40 ||
+            thumbprint.Any(character => !Uri.IsHexDigit(character)))
         {
-            throw new ArgumentException("Certificate thumbprint is required.", nameof(thumbprint));
+            throw new ArgumentException(
+                "Client certificate thumbprints must be exactly 40 hexadecimal characters with no separators.",
+                nameof(thumbprint));
         }
 
-        var normalized = new string(thumbprint.Where(Uri.IsHexDigit).ToArray()).ToUpperInvariant();
-        if (normalized.Length != 40 || normalized.Any(character => !Uri.IsHexDigit(character)))
-        {
-            throw new ArgumentException("Client certificate thumbprints must be exactly 40 hexadecimal characters.", nameof(thumbprint));
-        }
-
-        return normalized;
+        return thumbprint.ToUpperInvariant();
     }
 
     public static string ValidatePrincipal(string? principal)
