@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -465,6 +466,20 @@ public sealed class SignedEvidenceManifestTests
                     Revoked: false,
                     RevokedAtUtc: DateTimeOffset.Parse("2026-12-13T11:00:00Z"))
             }));
+    }
+
+    [TestMethod]
+    public void Local_only_revocation_append_is_not_exposed_as_public_api()
+    {
+        var publicMethod = typeof(PersistentEvidenceKeyRevocationStore).GetMethod(
+            nameof(PersistentEvidenceKeyRevocationStore.Revoke),
+            BindingFlags.Instance | BindingFlags.Public);
+        var internalMethod = typeof(PersistentEvidenceKeyRevocationStore).GetMethod(
+            nameof(PersistentEvidenceKeyRevocationStore.Revoke),
+            BindingFlags.Instance | BindingFlags.NonPublic);
+
+        Assert.IsNull(publicMethod);
+        Assert.IsNotNull(internalMethod);
     }
 
     [TestMethod]
