@@ -32,6 +32,13 @@ var serverCertificate = X509CertificateLoader.LoadPkcs12FromFile(
     serverCertificatePassword,
     X509KeyStorageFlags.EphemeralKeySet);
 var clientRoot = X509CertificateLoader.LoadCertificateFromFile(clientRootPath);
+var rootConstraints = clientRoot.Extensions.OfType<X509BasicConstraintsExtension>().FirstOrDefault();
+var rootKeyUsage = clientRoot.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();
+if (rootConstraints is null || !rootConstraints.CertificateAuthority ||
+    rootKeyUsage is null || !rootKeyUsage.KeyUsages.HasFlag(X509KeyUsageFlags.KeyCertSign))
+{
+    throw new InvalidOperationException("The configured client trust root must be a CA certificate with keyCertSign usage.");
+}
 
 if (!serverCertificate.HasPrivateKey || !serverCertificate.Extensions.OfType<X509EnhancedKeyUsageExtension>()
         .Any(extension => extension.EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.1")))
@@ -162,4 +169,4 @@ static bool ValidateClientCertificate(X509Certificate2 certificate, X509Certific
     return chain.Build(certificate);
 }
 
-public partial class Program;
+public partial class Program { }
