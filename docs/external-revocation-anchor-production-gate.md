@@ -27,6 +27,17 @@ A production provider must supply all of the following:
 
 The provider must authenticate the caller and enforce least privilege. If a compromised local process can freely invoke an unrestricted provider advance API using the same authority, the external service is not an independent trust anchor for that threat model.
 
+## Use-time consistency and TOCTOU
+
+A successful startup comparison is not a permanent authorization decision. The local journal can change after a checkpoint comparison, and a process-local cache can be lost on restart. Production key acceptance must therefore bind revocation status to a currently trusted checkpoint, not merely to a one-time startup check.
+
+The production resolver must define and test the consistency boundary between:
+- reading the provider checkpoint;
+- reading the journal state and revoked-key set;
+- resolving the public key and deciding whether to accept it.
+
+These operations must not permit a journal replacement or stale in-memory snapshot between validation and key acceptance. If the implementation cannot maintain that boundary (including across process restart and privileged local tampering), it must fail closed. Any cached provider checkpoint needs an explicit expiry/lease and a rollback-resistant invalidation strategy; an ordinary local timestamp or cache file is not sufficient.
+
 ## Safe state transition
 
 For local state L and authoritative anchor A:
