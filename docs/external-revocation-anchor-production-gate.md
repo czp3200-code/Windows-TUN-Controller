@@ -18,6 +18,12 @@ The persistent revocation-aware key resolver now requires an independent anchor 
 
 This closes the previous integration gap where callers could use the persistent resolver without consulting the anchor. It is still an interim enforcement boundary, not a production provider implementation or a complete TOCTOU solution: the local journal read and provider checkpoint read are not one atomic transaction, and the current interface does not provide a signed, leased snapshot or provider-side read transaction. Production acceptance remains blocked until that consistency contract is implemented and tested against a real provider.
 
+## Current implementation boundary and append API
+
+The current repository's CLI entry point does not construct or use this evidence-key resolver; the revocation store/resolver are isolated evidence-verification components and tests, not an integrated production revocation service. The local `Revoke` append method is therefore now assembly-internal (the test assembly has explicit friend access) and documented as a local-only test/recovery primitive. A public caller must not be able to treat a local JSONL append as an authorized revocation operation.
+
+There is currently **no production authorized-append path**. Do not add one by simply calling `TryAdvance` after `Revoke`: that creates a crash window and still leaves the provider unable to prove the event's authorization. A correct implementation needs a provider contract that accepts a canonical event plus stable operation ID and expected prior checkpoint, returns a durable authenticated receipt, supports lookup/replay by operation ID, and exposes authoritative history for rebuilding the local mirror. Until that contract and a real provider exist, revocation writes remain unavailable to production callers and the resolver remains an isolated fail-closed component.
+
 ## Required authority model
 
 The external anchor is authoritative for the accepted revocation history. The local JSONL journal is a cache/materialized copy, not an authority.
