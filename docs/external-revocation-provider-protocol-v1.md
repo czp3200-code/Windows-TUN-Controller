@@ -135,7 +135,7 @@ The provider's checkpoint history hash is the chain hash after its stated sequen
 
 Event digest v1 is exactly:
 
-`SHA-256(ASCII("WTCR-REVOCATION-EVENT-V1\\0") || U16(protocolVersion) || STR(providerId) || STR(scopeId) || STR(operationId) || STR(keyId) || STR(reasonCode) || STR(principalId) || I64(expectedSequence) || B32(expectedHistoryHash) || I64(providerCommitTimeUnixMsUnixMs) || I64(eventSequence))`
+`SHA-256(ASCII("WTCR-REVOCATION-EVENT-V1\\0") || U16(protocolVersion) || STR(providerId) || STR(scopeId) || STR(operationId) || STR(keyId) || STR(reasonCode) || STR(principalId) || I64(expectedSequence) || B32(expectedHistoryHash) || I64(providerCommitTimeUnixMs) || I64(eventSequence))`
 
 There are no omitted or reordered fields. The provider derives principal ID from the authenticated identity, commit time from its trusted clock, and event sequence from the authoritative transaction; the caller cannot supply or override those fields.
 
