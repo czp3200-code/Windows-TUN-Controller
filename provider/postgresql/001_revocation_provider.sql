@@ -145,6 +145,7 @@ FOR EACH ROW EXECUTE FUNCTION revocation.reject_immutable_mutation();
 -- directly. The deployed application role should receive EXECUTE only.
 CREATE OR REPLACE FUNCTION revocation.commit_operation_v1
 (
+    p_provider_id text,
     p_scope_id text,
     p_operation_id bytea,
     p_request_preimage bytea,
@@ -184,13 +185,15 @@ DECLARE
     v_required_approvals smallint;
     v_allowed_reasons text[];
     v_policy_active boolean;
+    v_current_policy_version text;
     v_approval_count integer;
     v_distinct_approvers integer;
     v_authorized boolean;
     v_denial_code text;
     v_genesis_hash bytea;
 BEGIN
-    IF p_scope_id IS NULL OR length(p_scope_id) = 0 OR length(p_scope_id) > 1024
+    IF p_provider_id IS NULL OR length(p_provider_id) = 0 OR length(p_provider_id) > 1024
+       OR p_scope_id IS NULL OR length(p_scope_id) = 0 OR length(p_scope_id) > 1024
        OR p_operation_id IS NULL OR octet_length(p_operation_id) <> 16
        OR p_request_preimage IS NULL OR octet_length(p_request_preimage) = 0
        OR p_expected_sequence < 0
@@ -218,14 +221,21 @@ BEGIN
             USING ERRCODE = '22023';
     END IF;
 
-    v_request_digest := digest(p_request_preimage, 'sha256');
-    v_event_digest := digest(p_event_preimage, 'sha256');
+    IF p_commit_time < clock_timestamp() - interval '2 minutes'
+       OR p_commit_time > clock_timestamp() + interval '30 seconds'
+    THEN
+        RAISE EXCEPTION 'provider commit time is outside the database clock acceptance window'
+            USING ERRCODE = '22023';
+    END IF;
+
+    v_request_digest := public.digest(p_request_preimage, 'sha256');
+    v_event_digest := public.digest(p_event_preimage, 'sha256');
 
     -- Scope creation is idempotent. The first accepted request establishes genesis.
-    v_genesis_hash := digest(
-        convert_to('WTCR-REVOCATION-GENESIS-V1' || chr(0), 'UTF8')
-        || int4send(octet_length(convert_to('provider-placeholder', 'UTF8')))
-        || convert_to('provider-placeholder', 'UTF8')
+    v_genesis_hash := public.digest(
+        decode('575443522d5245564f434154494f4e2d47454e455349532d563100', 'hex')
+        || int4send(octet_length(convert_to(p_provider_id, 'UTF8')))
+        || convert_to(p_provider_id, 'UTF8')
         || int4send(octet_length(convert_to(p_scope_id, 'UTF8')))
         || convert_to(p_scope_id, 'UTF8'),
         'sha256');
@@ -277,12 +287,13 @@ BEGIN
         RETURN;
     END IF;
 
-    SELECT required_approvals, allowed_reason_codes, active
-      INTO v_required_approvals, v_allowed_reasons, v_policy_active
+    SELECT required_approvals, allowed_reason_codes, active, policy_version
+      INTO v_required_approvals, v_allowed_reasons, v_policy_active, v_current_policy_version
       FROM revocation.key_policies
      WHERE scope_id = p_scope_id AND key_id = p_key_id;
 
     v_authorized := FOUND AND v_policy_active
+        AND p_policy_version = v_current_policy_version
         AND p_reason_code = ANY(v_allowed_reasons)
         AND EXISTS (
             SELECT 1
@@ -339,8 +350,8 @@ BEGIN
             USING ERRCODE = '40001';
     END IF;
 
-    v_result_hash := digest(
-        convert_to('WTCR-REVOCATION-CHAIN-V1' || chr(0), 'UTF8')
+    v_result_hash := public.digest(
+        decode('575443522d5245564f434154494f4e2d434841494e2d563100', 'hex')
         || v_history_hash
         || v_event_digest,
         'sha256');
@@ -390,6 +401,6 @@ $$;
 -- non-owner runtime role and grant it only SELECT plus EXECUTE on this function.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA revocation FROM PUBLIC;
 REVOKE ALL ON FUNCTION revocation.commit_operation_v1(
-    text, bytea, bytea, bigint, bytea, text, text, text, text[], uuid, bigint,
+    text, text, bytea, bytea, bigint, bytea, text, text, text, text[], uuid, bigint,
     timestamptz, text, text, bytea
 ) FROM PUBLIC;
