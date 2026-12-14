@@ -6,7 +6,7 @@ DECLARE
  genesis_hash bytea; commit_time timestamptz; commit_time_ms bigint;
  event_preimage bytea; result_row record;
 BEGIN
- SELECT history_hash INTO genesis_hash FROM revocation.scope_heads WHERE scope_heads.scope_id = scope_id;
+ SELECT history_hash INTO genesis_hash FROM revocation.scope_heads WHERE scope_heads.scope_id = 'repo:authorization-locks';
  commit_time := to_timestamp(floor(extract(epoch FROM clock_timestamp())*1000)::bigint/1000.0);
  commit_time_ms := floor(extract(epoch FROM commit_time)*1000)::bigint;
  event_preimage := decode('575443522d5245564f434154494f4e2d4556454e542d563100','hex')
