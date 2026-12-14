@@ -262,7 +262,7 @@ $$;
 DO $$
 DECLARE
     provider_id text := 'provider.test';
-    scope_id text := 'repo:crash-recovery';
+    v_scope_id text := 'repo:crash-recovery';
     principal_id text := 'spiffe://example.test/workload/revoker';
     operation_id bytea := decode('2233445566778899aabbccddeeff0011', 'hex');
     operation_text text := '2233445566778899aabbccddeeff0011';
@@ -279,25 +279,25 @@ BEGIN
     genesis_hash := public.digest(
         decode('575443522d5245564f434154494f4e2d47454e455349532d563100', 'hex')
         || pg_temp.str_v1(provider_id)
-        || pg_temp.str_v1(scope_id),
+        || pg_temp.str_v1(v_scope_id),
         'sha256');
 
     INSERT INTO revocation.key_policies
         (scope_id, key_id, required_approvals, allowed_reason_codes, policy_version, active)
     VALUES
-        (scope_id, 'key-crash', 0, ARRAY['compromise'], 'policy-v1', true);
+        (v_scope_id, 'key-crash, 0, ARRAY['compromise'], 'policy-v1', true);
 
     INSERT INTO revocation.scope_revokers
         (scope_id, principal_id, key_id, active, valid_from, valid_until, policy_version)
     VALUES
-        (scope_id, principal_id, 'key-crash', true,
+        (v_scope_id, principal_id, 'key-crash, true,
          clock_timestamp() - interval '5 minutes', NULL, 'policy-v1');
 
     request_preimage :=
         decode('575443522d5245564f434154494f4e2d524551554553542d563100', 'hex')
         || int2send(1::smallint)
         || pg_temp.str_v1(provider_id)
-        || pg_temp.str_v1(scope_id)
+        || pg_temp.str_v1(v_scope_id)
         || pg_temp.str_v1(operation_text)
         || pg_temp.str_v1('key-crash')
         || pg_temp.str_v1('compromise')
@@ -314,7 +314,7 @@ BEGIN
         decode('575443522d5245564f434154494f4e2d4556454e542d563100', 'hex')
         || int2send(1::smallint)
         || pg_temp.str_v1(provider_id)
-        || pg_temp.str_v1(scope_id)
+        || pg_temp.str_v1(v_scope_id)
         || pg_temp.str_v1(operation_text)
         || pg_temp.str_v1('key-crash')
         || pg_temp.str_v1('compromise')
@@ -327,7 +327,7 @@ BEGIN
     BEGIN
         SELECT * INTO attempt_result
           FROM revocation.commit_operation_v1(
-            provider_id, scope_id, operation_id, request_preimage,
+            provider_id, v_scope_id, operation_id, request_preimage,
             0, genesis_hash, 'key-crash', 'compromise', principal_id,
             ARRAY[]::text[], gen_random_uuid(), 1, commit_time,
             'policy-v1', 'decision-crash-attempt', event_preimage);
@@ -346,14 +346,14 @@ BEGIN
 
     SELECT count(*) INTO row_count
       FROM revocation.scope_heads
-     WHERE scope_id = scope_id;
+     WHERE revocation.scope_heads.scope_id = v_scope_id;
     IF row_count <> 0 THEN
         RAISE EXCEPTION 'pre-commit crash left a scope head behind';
     END IF;
 
     SELECT count(*) INTO row_count
       FROM revocation.operations
-     WHERE scope_id = scope_id;
+     WHERE revocation.operations.scope_id = v_scope_id;
     IF row_count <> 0 THEN
         RAISE EXCEPTION 'pre-commit crash left an operation record behind';
     END IF;
@@ -366,7 +366,7 @@ BEGIN
         decode('575443522d5245564f434154494f4e2d4556454e542d563100', 'hex')
         || int2send(1::smallint)
         || pg_temp.str_v1(provider_id)
-        || pg_temp.str_v1(scope_id)
+        || pg_temp.str_v1(v_scope_id)
         || pg_temp.str_v1(operation_text)
         || pg_temp.str_v1('key-crash')
         || pg_temp.str_v1('compromise')
@@ -378,7 +378,7 @@ BEGIN
 
     SELECT * INTO committed_result
       FROM revocation.commit_operation_v1(
-        provider_id, scope_id, operation_id, request_preimage,
+        provider_id, v_scope_id, operation_id, request_preimage,
         0, genesis_hash, 'key-crash', 'compromise', principal_id,
         ARRAY[]::text[], gen_random_uuid(), 1, commit_time,
         'policy-v1', 'decision-crash-retry', event_preimage);
@@ -392,7 +392,7 @@ BEGIN
 
     SELECT * INTO replay_result
       FROM revocation.commit_operation_v1(
-        provider_id, scope_id, operation_id, request_preimage,
+        provider_id, v_scope_id, operation_id, request_preimage,
         0, genesis_hash, 'key-crash', 'compromise', principal_id,
         ARRAY[]::text[], gen_random_uuid(), 1, commit_time,
         'policy-v1', 'decision-lost-response-replay', event_preimage);
@@ -407,7 +407,7 @@ BEGIN
 
     SELECT count(*) INTO row_count
       FROM revocation.events
-     WHERE scope_id = scope_id;
+     WHERE revocation.events.scope_id = v_scope_id;
     IF row_count <> 1 THEN
         RAISE EXCEPTION 'crash recovery produced % events instead of one', row_count;
     END IF;
