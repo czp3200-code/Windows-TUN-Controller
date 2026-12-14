@@ -12,7 +12,9 @@ for _ in $(seq 1 100); do
 done
 if ! grep -q LOCK_HELD "$output_file"; then cat "$output_file"; echo "timed out waiting for authorization function locks" >&2; exit 1; fi
 assert_blocked() {
-  local label="$1" sql="$2" log="/tmp/authorization-function-${label}.log"
+  local label="$1"
+  local sql="$2"
+  local log="/tmp/authorization-function-${label}.log"
   if psql -v ON_ERROR_STOP=1 -X -c "SET lock_timeout = '300ms'; ${sql}" >"$log" 2>&1; then
     cat "$log"; echo "${label}: mutation bypassed authorization transaction lock" >&2; wait "$LOCK_PID"; return 1
   fi
