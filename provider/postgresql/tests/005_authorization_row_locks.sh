@@ -12,20 +12,20 @@ wait_for_lock_marker() {
 }
 assert_update_blocked() {
   local label="$1" lock_sql="$2" update_sql="$3"
-  local output_file="/tmp/authorization-lock-\${label}.log"
-  local update_file="/tmp/authorization-update-\${label}.log"
+  local output_file="/tmp/authorization-lock-${label}.log"
+  local update_file="/tmp/authorization-update-${label}.log"
   rm -f "$output_file" "$update_file"
-  psql -v ON_ERROR_STOP=1 -X -q -c "BEGIN; \${lock_sql}; SELECT 'LOCK_HELD'; SELECT pg_sleep(2); COMMIT;" >"$output_file" 2>&1 &
+  psql -v ON_ERROR_STOP=1 -X -q -c "BEGIN; ${lock_sql}; SELECT 'LOCK_HELD'; SELECT pg_sleep(2); COMMIT;" >"$output_file" 2>&1 &
   LOCK_PID=$!
   wait_for_lock_marker "$output_file"
-  if psql -v ON_ERROR_STOP=1 -X -c "SET lock_timeout = '300ms'; \${update_sql}" >"$update_file" 2>&1; then
-    cat "$update_file"; echo "\${label}: mutation bypassed lock" >&2; wait "$LOCK_PID"; return 1
+  if psql -v ON_ERROR_STOP=1 -X -c "SET lock_timeout = '300ms'; ${update_sql}" >"$update_file" 2>&1; then
+    cat "$update_file"; echo "${label}: mutation bypassed lock" >&2; wait "$LOCK_PID"; return 1
   fi
   if ! grep -q "canceling statement due to lock timeout" "$update_file"; then
-    cat "$update_file"; echo "\${label}: unexpected failure reason" >&2; wait "$LOCK_PID"; return 1
+    cat "$update_file"; echo "${label}: unexpected failure reason" >&2; wait "$LOCK_PID"; return 1
   fi
   wait "$LOCK_PID"
-  echo "\${label}: competing mutation correctly blocked"
+  echo "${label}: competing mutation correctly blocked"
 }
 assert_update_blocked policy "SELECT 1 FROM revocation.key_policies WHERE scope_id = 'repo:authorization-locks' AND key_id = 'key-locks' FOR SHARE" "UPDATE revocation.key_policies SET active = false WHERE scope_id = 'repo:authorization-locks' AND key_id = 'key-locks'"
 assert_update_blocked grant "SELECT 1 FROM revocation.scope_revokers WHERE scope_id = 'repo:authorization-locks' AND principal_id = 'spiffe://example.test/workload/revoker' AND key_id = 'key-locks' FOR SHARE" "UPDATE revocation.scope_revokers SET active = false WHERE scope_id = 'repo:authorization-locks' AND principal_id = 'spiffe://example.test/workload/revoker' AND key_id = 'key-locks'"
