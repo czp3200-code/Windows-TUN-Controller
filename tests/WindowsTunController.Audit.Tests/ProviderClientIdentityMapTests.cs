@@ -24,11 +24,21 @@ public sealed class ProviderClientIdentityMapTests
     [TestMethod]
     public void Create_RejectsMalformedThumbprint()
     {
-        Assert.ThrowsException<ArgumentException>(() =>
-            ProviderClientIdentityMap.Create(
-            [
-                new KeyValuePair<string, string?>("not-a-thumbprint", "workload:revoker")
-            ]));
+        foreach (var malformed in new[]
+        {
+            "not-a-thumbprint",
+            $"x{Thumbprint}",
+            $"{Thumbprint}x",
+            Thumbprint.Insert(20, ":"),
+            Thumbprint.Insert(20, " ")
+        })
+        {
+            Assert.ThrowsException<ArgumentException>(() =>
+                ProviderClientIdentityMap.Create(
+                [
+                    new KeyValuePair<string, string?>(malformed, "workload:revoker")
+                ]));
+        }
     }
 
     [TestMethod]
@@ -43,13 +53,28 @@ public sealed class ProviderClientIdentityMapTests
     }
 
     [TestMethod]
-    public void Create_RejectsUnboundedOrWhitespacePrincipal()
+    public void Create_RejectsEmptyMappingSet()
     {
-        Assert.ThrowsException<ArgumentException>(() =>
-            ProviderClientIdentityMap.Create(
-            [
-                new KeyValuePair<string, string?>(Thumbprint, " workload:revoker")
-            ]));
+        Assert.ThrowsException<InvalidOperationException>(() =>
+            ProviderClientIdentityMap.Create(Array.Empty<KeyValuePair<string, string?>>()));
+    }
+
+    [TestMethod]
+    public void Create_RejectsWhitespaceControlAndUnboundedPrincipals()
+    {
+        foreach (var invalidPrincipal in new[]
+        {
+            " workload:revoker",
+            "workload:\trevoker",
+            new string('a', 257)
+        })
+        {
+            Assert.ThrowsException<ArgumentException>(() =>
+                ProviderClientIdentityMap.Create(
+                [
+                    new KeyValuePair<string, string?>(Thumbprint, invalidPrincipal)
+                ]));
+        }
     }
 
     [TestMethod]
@@ -61,5 +86,6 @@ public sealed class ProviderClientIdentityMapTests
         ]);
 
         Assert.IsFalse(map.TryResolvePrincipal("malformed", out _));
+        Assert.IsFalse(map.TryResolvePrincipal($"x{Thumbprint}", out _));
     }
 }
