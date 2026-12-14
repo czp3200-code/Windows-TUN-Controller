@@ -36,7 +36,7 @@ public sealed record EvidenceRevocationEventV1(
 /// Protocol-v1 canonical event encoding. This is a deterministic encoding primitive,
 /// not a provider, authorization decision, receipt verifier, or trust anchor.
 /// </summary>
-public static class EvidenceRevocationProviderProtocolV1
+public static partial class EvidenceRevocationProviderProtocolV1
 {
     private static readonly byte[] RequestDomain = Encoding.ASCII.GetBytes("WTCR-REVOCATION-REQUEST-V1\0");
     private static readonly byte[] EventDomain = Encoding.ASCII.GetBytes("WTCR-REVOCATION-EVENT-V1\0");
