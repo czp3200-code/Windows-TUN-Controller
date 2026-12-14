@@ -111,25 +111,53 @@ The provider must reject continuation tokens from another scope or checkpoint. T
 
 ## 4. Canonicalization and cryptographic binding
 
-Protocol v1 MUST NOT sign arbitrary serializer output or ordinary JSON text. It uses a versioned, domain-separated, length-prefixed binary encoding:
+Protocol v1 MUST NOT sign arbitrary serializer output or ordinary JSON text. It uses a versioned, domain-separated, length-prefixed binary encoding. All integers have explicit widths and byte order; all digests are raw 32-byte values.
 
-`ENC(x) = uint32_be(byte_length(UTF8(x))) || UTF8(x)`
+Primitive encodings:
+- `U16(n)`: exactly 2 bytes, unsigned big-endian.
+- `I64(n)`: exactly 8 bytes, signed two's-complement big-endian; sequences and Unix milliseconds MUST be non-negative.
+- `B32(h)`: exactly 32 raw bytes.
+- `STR(s)`: NFC-normalize the string, encode as strict UTF-8, then prefix with a 4-byte unsigned big-endian byte length. Reject invalid Unicode, over-limit values, and embedded NUL. Provider/scope/key/operation/principal identifiers are ASCII-only.
+- Domain separators are the exact ASCII bytes shown below, including the trailing NUL byte.
 
-Integers are fixed-width unsigned/signed big-endian as specified by the field. Digests are raw 32-byte values. Fields appear in the exact order defined by the protocol schema. No optional field is silently omitted; absent values have explicit schema-defined encodings. Text is normalized to Unicode NFC before UTF-8 encoding; identifiers are restricted to ASCII to avoid look-alike and normalization ambiguity.
+Event digest v1 is exactly:
 
-Event digest:
-`SHA-256("WTCR-REVOCATION-EVENT-V1\\0" || ENC(protocolVersion) || ENC(providerId) || ENC(scopeId) || ENC(operationId) || ENC(keyId) || ENC(reasonCode) || ENC(principalId) || ENC(expectedSequence) || ENC(expectedHistoryHash) || ENC(providerCommitTime) || ENC(eventSequence))`
+`SHA-256(ASCII("WTCR-REVOCATION-EVENT-V1\\0") || U16(protocolVersion) || STR(providerId) || STR(scopeId) || STR(operationId) || STR(keyId) || STR(reasonCode) || STR(principalId) || I64(expectedSequence) || B32(expectedHistoryHash) || I64(providerCommitTimeUnixMs) || I64(eventSequence))`
 
-Checkpoint signature input:
-`"WTCR-REVOCATION-CHECKPOINT-V1\\0" || canonicalCheckpointFields`
+There are no omitted or reordered fields. The provider derives principal ID from the authenticated identity, commit time from its trusted clock, and event sequence from the authoritative transaction; the caller cannot supply or override those fields.
 
-Receipt signature input:
-`"WTCR-REVOCATION-RECEIPT-V1\\0" || canonicalReceiptFields`
+Checkpoint signature input is:
+`ASCII("WTCR-REVOCATION-CHECKPOINT-V1\\0") || U16(protocolVersion) || STR(providerId) || STR(scopeId) || I64(sequence) || B32(historyHash) || STR(checkpointId) || I64(issuedAtUnixMs) || I64(expiresAtUnixMs) || STR(signingKeyId)`
 
-History page signature input:
-`"WTCR-REVOCATION-HISTORY-PAGE-V1\\0" || canonicalPageFields`
+Receipt signature input is:
+`ASCII("WTCR-REVOCATION-RECEIPT-V1\\0") || U16(protocolVersion) || STR(providerId) || STR(scopeId) || STR(operationId) || B32(eventDigest) || I64(priorSequence) || B32(priorHistoryHash) || I64(resultSequence) || B32(resultHistoryHash) || STR(eventId) || I64(commitTimeUnixMs) || STR(policyVersion) || STR(decisionId) || STR(signingKeyId)`
 
-Use ECDSA P-256 with SHA-256 for v1 unless a reviewed deployment profile selects an equally strong algorithm. Signature encoding is fixed-width IEEE P1363 (r || s), exactly 64 bytes; reject non-canonical/high-S signatures if the selected crypto profile requires low-S normalization. Trust-root pinning, key rotation, revocation, and overlap windows are separately specified; never trust a key merely because the response names it.
+History page signature input is:
+`ASCII("WTCR-REVOCATION-HISTORY-PAGE-V1\\0") || U16(protocolVersion) || STR(providerId) || STR(scopeId) || STR(checkpointId) || I64(checkpointSequence) || B32(checkpointHash) || I64(firstSequence) || I64(lastSequence) || B32(pageContentHash) || STR(continuationTokenOrEmpty) || STR(signingKeyId)`
+
+Use ECDSA P-256 with SHA-256 for v1. Signature encoding is fixed-width IEEE P1363 (r || s), exactly 64 bytes. Signatures MUST be normalized to low-S form; verifiers reject high-S signatures. The signature covers the exact canonical bytes above, not a JSON representation. Trust-root pinning, key rotation, key revocation, and overlap windows are separately specified; never trust a key merely because the response names it.
+
+### Event digest test vector
+
+This vector is normative and must be implemented identically by provider and client. It tests the event digest preimage only; it is not a production key or a signed provider receipt.
+
+| Field | Value |
+|---|---|
+| protocolVersion | 1 |
+| providerId | `provider.test` |
+| scopeId | `repo:owner/name` |
+| operationId | `00112233445566778899aabbccddeeff` |
+| keyId | `key-2026-a` |
+| reasonCode | `compromise` |
+| principalId | `spiffe://example.test/workload/revoker` |
+| expectedSequence | 7 |
+| expectedHistoryHash | `11` repeated 32 times |
+| providerCommitTimeUnixMs | 1797249600000 |
+| eventSequence | 8 |
+| canonical preimage length | 225 bytes |
+| expected SHA-256 | `b12f4cac201e8c86712a2f3701a0e450c1bb12ce5254e4531e7709a277918cab` |
+
+The preimage is the concatenation of the exact primitive encodings above, beginning with the 28-byte domain separator `WTCR-REVOCATION-EVENT-V1\\0`. Implementations MUST add independent positive and negative test vectors for checkpoints, receipts, and history pages before provider integration.
 
 ## 5. Atomicity, idempotency and crash semantics
 
