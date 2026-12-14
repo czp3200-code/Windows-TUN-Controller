@@ -45,6 +45,8 @@ public sealed class EvidenceRevocationProviderTrustV1
         "0FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551",
         System.Globalization.NumberStyles.HexNumber);
     private readonly string _providerId;
+
+    public string ProviderId => _providerId;
     private readonly Dictionary<string, byte[]> _publicKeys;
     private readonly HashSet<string> _revokedKeyIds;
 
