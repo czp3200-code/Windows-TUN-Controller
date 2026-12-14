@@ -255,6 +255,11 @@ internal sealed class NetworkChangeMonitor : IDisposable
         {
             ValidateNotificationType(notificationType);
             NetworkChangeEvent changeEvent;
+            if (rowPointer == IntPtr.Zero && notificationType != MibInitialNotification)
+            {
+                throw new InvalidDataException("A non-initial route notification must include its native row.");
+            }
+
             if (rowPointer == IntPtr.Zero)
             {
                 changeEvent = new NetworkChangeEvent(
@@ -319,6 +324,11 @@ internal sealed class NetworkChangeMonitor : IDisposable
         {
             ValidateNotificationType(notificationType);
             NetworkChangeEvent changeEvent;
+            if (rowPointer == IntPtr.Zero && notificationType != MibInitialNotification)
+            {
+                throw new InvalidDataException("A non-initial interface notification must include its native row.");
+            }
+
             if (rowPointer == IntPtr.Zero)
             {
                 changeEvent = new NetworkChangeEvent(

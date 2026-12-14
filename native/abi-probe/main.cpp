@@ -27,6 +27,17 @@ int main()
     static_assert(std::is_standard_layout_v<MIB_IPINTERFACE_ROW>);
     static_assert(std::is_standard_layout_v<MIB_IPINTERFACE_TABLE>);
 
+    // This probe runs on the x64 Windows runner. Keep native alignment assumptions
+    // explicit instead of merely printing them as informational diagnostics.
+    static_assert(sizeof(void*) == 8);
+    static_assert(alignof(NET_LUID) == 8);
+    static_assert(alignof(SOCKADDR_INET) == 4);
+    static_assert(alignof(IP_ADDRESS_PREFIX) == 4);
+    static_assert(alignof(MIB_IPFORWARD_ROW2) == 8);
+    static_assert(alignof(MIB_IPFORWARD_TABLE2) == 8);
+    static_assert(alignof(MIB_IPINTERFACE_ROW) == 8);
+    static_assert(alignof(MIB_IPINTERFACE_TABLE) == 8);
+
     std::printf("pointer.size=%zu\n", sizeof(void*));
 
     PRINT_TYPE(NET_LUID);
