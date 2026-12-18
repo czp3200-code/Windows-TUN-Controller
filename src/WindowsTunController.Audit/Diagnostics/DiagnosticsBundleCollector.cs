@@ -32,13 +32,15 @@ public sealed class DiagnosticsBundleCollector
             Directory.CreateDirectory(Path.Combine(root, folder));
 
         WritePrivacyNotice(root);
-        CollectWmi(root, "system/os-and-computer.txt", "SELECT Caption,Version,BuildNumber,OSArchitecture,Manufacturer,Model,TotalPhysicalMemory FROM Win32_OperatingSystem");
+        CollectWmi(root, "system/os-and-computer.txt", "SELECT Caption,Version,BuildNumber,OSArchitecture,SerialNumber,InstallDate,LastBootUpTime FROM Win32_OperatingSystem");
+        CollectWmi(root, "system/computer-system.txt", "SELECT Manufacturer,Model,SystemType,TotalPhysicalMemory,Domain,PartOfDomain FROM Win32_ComputerSystem");
+        CollectWmi(root, "system/bios.txt", "SELECT Manufacturer,SMBIOSBIOSVersion,ReleaseDate,BIOSVersion FROM Win32_BIOS");
         CollectWmi(root, "system/hotfixes.txt", "SELECT HotFixID,Description,InstalledOn,InstalledBy FROM Win32_QuickFixEngineering");
         CollectWmi(root, "system/display-adapters.txt", "SELECT Name,DriverVersion,DriverDate,Status,PNPDeviceID FROM Win32_VideoController");
         CollectWmi(root, "runtime/processes.txt", "SELECT Name,ProcessId,ParentProcessId,ExecutablePath,CommandLine FROM Win32_Process");
         CollectWmi(root, "runtime/services.txt", "SELECT Name,DisplayName,State,StartMode,StartName,PathName FROM Win32_Service");
         CollectWmi(root, "drivers/system-drivers.txt",
-            "SELECT Name,DisplayName,State,StartMode,PathName,ServiceType FROM Win32_SystemDriver WHERE Name LIKE '%tun%' OR Name LIKE '%wintun%' OR Name LIKE '%wireguard%' OR Name LIKE '%tap%' OR Name LIKE '%ndis%'");
+            "SELECT Name,DisplayName,State,StartMode,PathName,ServiceType FROM Win32_SystemDriver WHERE Name LIKE '%tun%' OR Name LIKE '%wintun%' OR Name LIKE '%wireguard%' OR Name LIKE '%tap%' OR Name LIKE '%ndis%' OR DisplayName LIKE '%tun%' OR DisplayName LIKE '%wintun%' OR DisplayName LIKE '%wireguard%' OR DisplayName LIKE '%tap%' OR DisplayName LIKE '%ndis%'");
         CollectWmi(root, "drivers/signed-pnp-drivers.txt",
             "SELECT DeviceName,Manufacturer,DriverProviderName,DriverVersion,DriverDate,InfName,IsSigned,Signer FROM Win32_PnPSignedDriver WHERE DeviceName LIKE '%network%' OR DeviceName LIKE '%tun%' OR DeviceName LIKE '%wintun%' OR DeviceName LIKE '%wireguard%' OR DriverProviderName LIKE '%wireguard%'");
         CollectCommand(root, "drivers/driverquery.txt", "driverquery.exe", "/v");
@@ -69,6 +71,7 @@ public sealed class DiagnosticsBundleCollector
             {
                 AddError("ZIP", ex);
                 Record("ZIP", "FAILED", zipPath, ex.Message);
+                zipPath = null;
                 WriteManifestAndErrors(root);
                 summaryPath = WriteSummary(root, days);
             }
