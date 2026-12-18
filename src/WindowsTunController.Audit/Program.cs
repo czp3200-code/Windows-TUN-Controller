@@ -6,6 +6,70 @@ using System.Text.Json.Serialization;
 using WindowsTunController.Audit;
 using WindowsTunController.Audit.Models;
 using WindowsTunController.Audit.Native;
+using WindowsTunController.Audit.Diagnostics;
+
+if (args.Length > 0 && args[0] == "--diagnostics-bundle")
+{
+    string? bundleOutput = null;
+    string? controllerLogs = null;
+    var days = 7;
+    var noZip = false;
+    for (var i = 1; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--output-dir" when i + 1 < args.Length && bundleOutput is null:
+                bundleOutput = Path.GetFullPath(args[++i]);
+                break;
+            case "--days" when i + 1 < args.Length:
+                if (!int.TryParse(args[++i], out days) || days is < 1 or > 30)
+                {
+                    Console.Error.WriteLine("--days must be between 1 and 30.");
+                    Environment.ExitCode = 2;
+                    return;
+                }
+                break;
+            case "--controller-log-path" when i + 1 < args.Length && controllerLogs is null:
+                controllerLogs = Path.GetFullPath(args[++i]);
+                break;
+            case "--no-zip":
+                noZip = true;
+                break;
+            default:
+                Console.Error.WriteLine($"Invalid diagnostics argument: {args[i]}. Use --help.");
+                Environment.ExitCode = 2;
+                return;
+        }
+    }
+
+    bundleOutput ??= Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+        "TUN-Diagnostics-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+    try
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Full diagnostics collection is supported on Windows only.");
+        var result = new DiagnosticsBundleCollector().Collect(bundleOutput, days, controllerLogs, !noZip);
+        Console.WriteLine($"Summary: {result.SummaryPath}");
+        Console.WriteLine($"Manifest: {result.ManifestPath}");
+        Console.WriteLine($"Errors: {result.ErrorsPath}");
+        Console.WriteLine($"Collection records: {result.CollectionRecords}; errors: {result.ErrorCount}");
+        if (File.Exists(result.ErrorsPath))
+        {
+            foreach (var error in File.ReadLines(result.ErrorsPath).Where(line => line != "No collection errors were reported."))
+                Console.Error.WriteLine($"Collection error: {error}");
+        }
+        if (result.ZipPath is not null) Console.WriteLine($"ZIP: {result.ZipPath}");
+        Console.WriteLine("No system network configuration was modified. No logs were uploaded.");
+        return;
+    }
+    catch (Exception exception)
+    {
+        Console.Error.WriteLine($"Diagnostics collection failed: {exception.GetType().Name}: {exception.Message}");
+        Environment.ExitCode = 1;
+        return;
+    }
+}
 
 var jsonOptions = new JsonSerializerOptions
 {
@@ -16,6 +80,7 @@ var jsonOptions = new JsonSerializerOptions
 if (args.Length > 0 && (args[0] is "--help" or "-h"))
 {
     Console.WriteLine("WindowsTunController.Audit [--output <path>] [--watch] [--watch-for-seconds <seconds>] [--interface-index <index>] [--best-route <destination-ip>]...");
+    Console.WriteLine("WindowsTunController.Audit --diagnostics-bundle [--output-dir <path>] [--days 1..30] [--controller-log-path <path>] [--no-zip]");
     Console.WriteLine("Collects a read-only snapshot of Windows adapters, addresses, gateways, DNS, IPv4/IPv6 routes and interface metrics.");
     Console.WriteLine("Each --best-route query is evaluated separately for matching interfaces; --interface-index can limit the query to one interface.");
     Console.WriteLine("GetBestRoute2 results are interface-constrained, not a global route winner.");

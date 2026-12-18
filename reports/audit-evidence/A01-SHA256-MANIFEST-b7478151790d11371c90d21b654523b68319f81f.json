@@ -1,0 +1,120 @@
+{
+  "schema": "windows-tun-controller.sha256-evidence.v1",
+  "evidence_kind": "A01_PR_SOURCE_SNAPSHOT",
+  "repository": "czp3200-code/Windows-TUN-Controller",
+  "branch": "feature/native-diagnostics-collector",
+  "pull_request": {
+    "number": 8,
+    "state": "open",
+    "draft": true,
+    "merged": false
+  },
+  "a01_baseline_commit": "50cba1e079bfdbb714efe200b26c3d7f1ef6ed29",
+  "audited_head_commit": "b7478151790d11371c90d21b654523b68319f81f",
+  "baseline_comparison": {
+    "status": "ahead",
+    "ahead_by": 3,
+    "behind_by": 0,
+    "total_commits": 3,
+    "changed_files_between_baseline_and_head": [
+      "src/WindowsTunController.Audit/Native/AdapterIdentityResolver.cs",
+      "tests/WindowsTunController.Audit.Tests/AdapterIdentityResolverTests.cs"
+    ]
+  },
+  "ci": {
+    "workflow_run_id": 50307798827,
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "build-and-test (ubuntu-latest)",
+        "conclusion": "success",
+        "windows_specific_steps": "skipped"
+      },
+      {
+        "name": "build-and-test (windows-latest)",
+        "conclusion": "success",
+        "abi_probe": "success",
+        "read_only_collection_smoke": "success",
+        "diagnostics_bundle_smoke": "success"
+      }
+    ]
+  },
+  "hash_method": {
+    "algorithm": "SHA-256",
+    "input": "exact UTF-8 file content retrieved at audited_head_commit",
+    "independent_implementation_known_answer_test": "SHA-256('abc') matched the standard test vector",
+    "git_blob_sha1": "retained separately as Git object cross-reference, not treated as SHA-256",
+    "scope": "all 11 files listed as changed in PR #8 at the audited head; not every file in the repository",
+    "self_hash": "excluded; detached manifest digest recorded separately"
+  },
+  "files": [
+    {
+      "path": ".github/workflows/audit-ci.yml",
+      "bytes": 21833,
+      "sha256": "028c241ee8ed2d25ca29b62bba53ffd84cb0129c318dd1f2603f19de05fdc680",
+      "git_blob_sha1": "0482c6a4c7d2c2c26933b9b27f94954fbc1e59e1"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Diagnostics/DiagnosticsBundleCollector.cs",
+      "bytes": 22993,
+      "sha256": "fdf3ec3aae0d1ed3fdc9183cbc7df70f61f371ec9664fa01bfbc710f4eebf96c",
+      "git_blob_sha1": "b09fbef6af7744c295a6f692e7d1440640921dd8"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Models/NetworkSnapshot.cs",
+      "bytes": 2986,
+      "sha256": "a58b19b060f2c961af6d4e9dee9edd1b9ea15e5d19223e108bca31258f0e4a0c",
+      "git_blob_sha1": "ca5eaa69f91216bc7890b1f02e1627f41ffeca7c"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Native/AdapterIdentityResolver.cs",
+      "bytes": 4628,
+      "sha256": "c57b1cdc91b4c0637a6db7f80111f79aabaa7da07ddb41f4593b2607e4d43173",
+      "git_blob_sha1": "8fda15100e1200e51bc85f25f852850f4fe07f13"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Native/IpHelperNativeMethods.cs",
+      "bytes": 2921,
+      "sha256": "76dd6b2052b4196d90e6c14f09f0c472f8da1028fd05334f61b66d023db9f8ef",
+      "git_blob_sha1": "1b1550e30b3c85c5c8142b9eb28265910a1c8ad8"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/NetworkSnapshotCollector.cs",
+      "bytes": 6718,
+      "sha256": "ed9771753d021cf45390842326b6c09f98618a61d3fbe5a9d7131e9a918fc6ad",
+      "git_blob_sha1": "46f41bd24ad8a863dcb4e59517091627d0a08dbe"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/NetworkSnapshotDiffer.cs",
+      "bytes": 5858,
+      "sha256": "66d2bb03a11d00a1ca34578ed4a70653534cd263f920c203cc17f1cdaec859f8",
+      "git_blob_sha1": "9feeadc7c9716243c4b78124072c1f195806047f"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Program.cs",
+      "bytes": 13196,
+      "sha256": "07ba8a6ee18a5fc1b7a9d136c73e82bb4d5d0dc199c7d9d2c4234e0c7c0063e5",
+      "git_blob_sha1": "efe3bc628fcb8e1d2d9f63066544287decbef962"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/WindowsTunController.Audit.csproj",
+      "bytes": 532,
+      "sha256": "9a43f3766200bd3c2b3944c082dbac7ebf17280eee027180f9fc00a1a8740ec4",
+      "git_blob_sha1": "382c33c903ac0dbd808a066e0a4424b89f827f98"
+    },
+    {
+      "path": "tests/WindowsTunController.Audit.Tests/AdapterIdentityResolverTests.cs",
+      "bytes": 8364,
+      "sha256": "b56bf2d5573cf74f36979650fc25d8c88343099eecdeb7a55e9920e994943760",
+      "git_blob_sha1": "68b6d7040fb41d469c871ef87c15cbed23007821"
+    },
+    {
+      "path": "tests/WindowsTunController.Audit.Tests/NetworkSnapshotDifferTests.cs",
+      "bytes": 9899,
+      "sha256": "aa0017a899aacefd8f9aae9cfbb748e7afe5250260f56e0b458a25cd7f815a83",
+      "git_blob_sha1": "1764ae4eeae0664d15b7e66d0a07c6dfb045f692"
+    }
+  ]
+}

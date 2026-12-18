@@ -219,3 +219,164 @@ jobs:
             }
           }
           "Watch JSONL records: $($watchRecords.Count) (10-second bounded session)"
+      - name: Windows native diagnostics bundle smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP 'tun-diagnostics-smoke'
+          $zip = "$bundle.zip"
+          dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --diagnostics-bundle --output-dir $bundle --days 1
+          $required = @(
+            '00-summary.txt',
+            'manifest.csv',
+            'collection-errors.txt',
+            'README-PRIVACY.txt',
+            'network/network-snapshot.json',
+            'drivers/pnp-devices.json',
+            'drivers/pnp-system-driver-associations.json',
+            'drivers/identity-correlation.json',
+            'events/System-events.csv',
+            'events/Application-events.csv',
+            'events/System-critical-events.csv',
+            'events/Application-critical-events.csv',
+            'wer/report-file-inventory.csv'
+          )
+          foreach ($relative in $required) {
+            $path = Join-Path $bundle $relative
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "Diagnostics bundle is missing required output: $relative"
+            }
+          }
+          if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) {
+            throw 'Diagnostics ZIP was not created.'
+          }
+          if (Test-Path -LiteralPath (Join-Path $bundle 'collection-errors.txt')) {
+            Get-Content -LiteralPath (Join-Path $bundle 'collection-errors.txt')
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entryNames = @($archive.Entries | ForEach-Object FullName)
+            foreach ($relative in $required) {
+              $entry = "tun-diagnostics-smoke/$relative"
+              if ($entryNames -notcontains $entry) {
+                throw "Diagnostics ZIP is missing required entry: $entry"
+              }
+            }
+            if ($archive.Entries.Count -lt $required.Count) {
+              throw 'Diagnostics ZIP contains fewer entries than the required output set.'
+            }
+          } finally {
+            $archive.Dispose()
+          }
+          $expanded = Join-Path $env:RUNNER_TEMP 'tun-diagnostics-smoke-zip-verified'
+          Expand-Archive -LiteralPath $zip -DestinationPath $expanded -Force
+          foreach ($relative in $required) {
+            $expandedPath = Join-Path $expanded ("tun-diagnostics-smoke/" + $relative)
+            if (-not (Test-Path -LiteralPath $expandedPath -PathType Leaf)) {
+              throw "Expanded diagnostics ZIP is missing required output: $relative"
+            }
+          }
+          $snapshot = Get-Content -LiteralPath (Join-Path $bundle 'network/network-snapshot.json') -Raw | ConvertFrom-Json
+          if ($snapshot.schemaVersion -ne 1) { throw 'Diagnostics bundle contains an invalid network snapshot schema.' }
+          $manifest = Import-Csv -LiteralPath (Join-Path $bundle 'manifest.csv')
+          if ($manifest.Count -lt 10) { throw 'Diagnostics manifest is unexpectedly incomplete.' }
+
+          $identityRecord = @($manifest | Where-Object { $_.Name -eq 'DriverIdentityCorrelation' })
+          if ($identityRecord.Count -ne 1 -or $identityRecord[0].Status -ne 'SUCCESS') {
+            throw 'WMI driver identity correlation did not complete successfully.'
+          }
+          $pnpDevices = @(Get-Content -LiteralPath (Join-Path $bundle 'drivers/pnp-devices.json') -Raw | ConvertFrom-Json)
+          $driverAssociations = @(Get-Content -LiteralPath (Join-Path $bundle 'drivers/pnp-system-driver-associations.json') -Raw | ConvertFrom-Json)
+          $identityGraph = Get-Content -LiteralPath (Join-Path $bundle 'drivers/identity-correlation.json') -Raw | ConvertFrom-Json
+          if ($identityGraph.schemaVersion -ne 1) { throw 'Driver identity graph schema version is invalid.' }
+          $validEdgeStatuses = @('verified', 'partial', 'ambiguous', 'missing', 'not-applicable', 'error')
+          foreach ($edge in $identityGraph.edges) {
+            if ($edge.status -notin $validEdgeStatuses) { throw "Unknown identity edge status: $($edge.status)" }
+            if ([string]::IsNullOrWhiteSpace($edge.source) -or [string]::IsNullOrWhiteSpace($edge.target)) {
+              throw 'Identity graph contains an edge without stable source/target labels.'
+            }
+          }
+          foreach ($association in $driverAssociations) {
+            if ($association.referenceStatus -eq 'resolved' -and
+                ([string]::IsNullOrWhiteSpace($association.deviceId) -or [string]::IsNullOrWhiteSpace($association.driverName))) {
+              throw 'A resolved native WMI association is missing its device or driver key.'
+            }
+            if ($association.referenceStatus -notin @('resolved', 'unresolved')) {
+              throw "Unknown native WMI association reference status: $($association.referenceStatus)"
+            }
+          }
+          $resolvedAssociations = @($driverAssociations | Where-Object { $_.referenceStatus -eq 'resolved' })
+          if ($driverAssociations.Count -gt 0 -and $resolvedAssociations.Count -eq 0) {
+            throw 'The native WMI association query returned rows, but no Antecedent/Dependent object-path keys could be resolved.'
+          }
+          "WMI PnP devices: $($pnpDevices.Count); native driver associations: $($driverAssociations.Count); resolved associations: $($resolvedAssociations.Count); identity edges: $($identityGraph.edges.Count)"
+
+          # Verify the ZIP contains every generated file and preserves the key
+          # human-review records byte-for-byte without uploading diagnostic data.
+          $bundleFiles = @(Get-ChildItem -LiteralPath $bundle -Recurse -File)
+          foreach ($file in $bundleFiles) {
+            $relative = [System.IO.Path]::GetRelativePath($bundle, $file.FullName).Replace('\', '/')
+            $entry = "tun-diagnostics-smoke/$relative"
+            if ($entryNames -notcontains $entry) {
+              throw "Diagnostics ZIP is missing generated file: $relative"
+            }
+          }
+          foreach ($relative in @('00-summary.txt', 'manifest.csv', 'collection-errors.txt')) {
+            $sourcePath = Join-Path $bundle $relative
+            $expandedPath = Join-Path $expanded ("tun-diagnostics-smoke/" + $relative)
+            if ((Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $expandedPath -Algorithm SHA256).Hash) {
+              throw "Diagnostics ZIP content mismatch for: $relative"
+            }
+          }
+
+          $summaryPath = Join-Path $bundle '00-summary.txt'
+          $summaryText = Get-Content -LiteralPath $summaryPath -Raw
+          foreach ($statusGroup in @($manifest | Group-Object Status)) {
+            $expectedSummaryLine = "{0}: {1}" -f $statusGroup.Name, $statusGroup.Count
+            if (-not $summaryText.Contains($expectedSummaryLine)) {
+              throw "Diagnostics summary is missing manifest count: $expectedSummaryLine"
+            }
+          }
+          $errorsPath = Join-Path $bundle 'collection-errors.txt'
+          $errorsText = (Get-Content -LiteralPath $errorsPath -Raw).Trim()
+          $errorLines = @(Get-Content -LiteralPath $errorsPath | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+          if ($errorsText -eq 'No collection errors were reported.') {
+            if ($errorLines.Count -ne 1) {
+              throw 'Diagnostics empty-error placeholder is malformed.'
+            }
+          } elseif ($errorLines.Count -eq 0) {
+            throw 'Diagnostics error list is empty but does not contain the explicit no-errors marker.'
+          }
+
+          # If the runner lacks the Application event channel, verify the collector
+          # preserves the CSV shape while explicitly reporting FAILED (not zero events).
+          $applicationEvents = Join-Path $bundle 'events/Application-events.csv'
+          $applicationHeader = 'TimeCreated,Id,Level,Provider,Machine,ProcessId,ThreadId,Message'
+          if ((Get-Content -LiteralPath $applicationEvents -TotalCount 1) -ne $applicationHeader) {
+            throw 'Application event CSV header is missing or malformed.'
+          }
+          $applicationErrors = @(Get-Content -LiteralPath (Join-Path $bundle 'collection-errors.txt') |
+            Where-Object { $_ -like 'Events:Application:Application-events.csv:*' })
+          if ($applicationErrors.Count -gt 0) {
+            $applicationLines = @(Get-Content -LiteralPath $applicationEvents)
+            if ($applicationLines.Count -ne 1) {
+              throw 'Unavailable Application event channel must produce a header-only placeholder CSV.'
+            }
+            $applicationRecord = @($manifest | Where-Object {
+              $_.Name -eq 'Events:Application:Application-events.csv'
+            })
+            if ($applicationRecord.Count -ne 1 -or $applicationRecord[0].Status -ne 'FAILED') {
+              throw 'Unavailable Application event channel must have exactly one FAILED manifest record.'
+            }
+            if ($applicationRecord[0].Detail -notmatch 'EventLogNotFoundException|EventLogException') {
+              throw 'Application event channel failure detail was not preserved in the manifest.'
+            }
+            'Verified missing Application event channel: header-only CSV + FAILED manifest + error record.'
+          }
+
+          "Diagnostics bundle files: $((Get-ChildItem -LiteralPath $bundle -Recurse -File).Count)"
+          "Diagnostics manifest records: $($manifest.Count)"
+          "Diagnostics ZIP size: $((Get-Item -LiteralPath $zip).Length)"
+

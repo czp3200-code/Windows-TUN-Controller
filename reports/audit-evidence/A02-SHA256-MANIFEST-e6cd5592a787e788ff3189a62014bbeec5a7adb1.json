@@ -1,0 +1,127 @@
+{
+  "schema": "windows-tun-controller.sha256-evidence.v1",
+  "evidence_kind": "A02_SECOND_ROUND_IMPLEMENTATION_SOURCE_SNAPSHOT",
+  "repository": "czp3200-code/Windows-TUN-Controller",
+  "branch": "feature/native-diagnostics-collector",
+  "pull_request": {
+    "number": 8,
+    "state": "open",
+    "draft": true,
+    "merged": false
+  },
+  "a01_baseline_commit": "50cba1e079bfdbb714efe200b26c3d7f1ef6ed29",
+  "a02_audit_base_commit": "3154d3ba0d96c5cd4568a3a26e8603d21e55f638",
+  "audited_head_commit": "e6cd5592a787e788ff3189a62014bbeec5a7adb1",
+  "implementation_source_commit": "153437d25ee359bf103ef898f1d61283a702077f",
+  "ci_hardening_commit": "5839ccb2809b8b55bf1b4308e1186578bf3dfdb2",
+  "baseline_comparison": {
+    "status": "ahead",
+    "ahead_by": 15,
+    "behind_by": 0,
+    "total_commits": 15,
+    "scope": "Files changed between A-02 audit base and audited head; not a repository-wide inventory."
+  },
+  "prior_evidence": {
+    "path": "reports/audit-evidence/A01-SHA256-MANIFEST-5fd8515bc314b1f60935f0e6132a8576b35c9b9a.json",
+    "audited_head_commit": "5fd8515bc314b1f60935f0e6132a8576b35c9b9a",
+    "sha256": "601ce08b627c524f1237aa748839971f3832f23fb0f051a258228605b7f032ab"
+  },
+  "ci": [
+    {
+      "run_id": 50311481597,
+      "head_commit": "153437d25ee359bf103ef898f1d61283a702077f",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "name": "build-and-test (ubuntu-latest)",
+          "conclusion": "success",
+          "build": "success",
+          "test": "success"
+        },
+        {
+          "name": "build-and-test (windows-latest)",
+          "conclusion": "success",
+          "abi_probe": "success",
+          "build": "success",
+          "test": "success",
+          "read_only_collection_smoke": "success",
+          "diagnostics_bundle_smoke": "success"
+        }
+      ]
+    },
+    {
+      "run_id": 50311917736,
+      "head_commit": "7c290be1733299562e3f078615910f4007887087",
+      "event": "pull_request",
+      "status": "completed",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "name": "build-and-test (ubuntu-latest)",
+          "conclusion": "success",
+          "build": "success",
+          "test": "success"
+        },
+        {
+          "name": "build-and-test (windows-latest)",
+          "conclusion": "success",
+          "abi_probe": "success",
+          "build": "success",
+          "test": "success",
+          "read_only_collection_smoke": "success",
+          "diagnostics_bundle_smoke": "success",
+          "native_association_reference_assertion": "success"
+        }
+      ],
+      "windows_runner_observations": {
+        "pnp_devices": 61,
+        "native_driver_associations": 44,
+        "resolved_antecedent_dependent_pairs": 44,
+        "identity_edges": 432,
+        "application_event_channel": "unavailable; explicitly recorded as FAILED rather than successful-empty"
+      }
+    }
+  ],
+  "hash_method": {
+    "algorithm": "SHA-256",
+    "input": "Exact UTF-8 file content retrieved at audited_head_commit",
+    "known_answer_test": "SHA-256('abc') = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "git_blob_sha1": "Retained separately as Git object cross-reference; not treated as SHA-256",
+    "scope": "All five files changed between A-02 audit base and audited head",
+    "self_hash": "Excluded; manifest is a detached evidence record"
+  },
+  "files": [
+    {
+      "path": "src/WindowsTunController.Audit/Diagnostics/DiagnosticsBundleCollector.cs",
+      "bytes": 29405,
+      "sha256": "2574fd5719f7930e5c8099d0df7b501cfebc78a802f31c20546556a63efb4c47",
+      "git_blob_sha1": "9dc12bb9b54abdf81a4a109ca1ed3ed9403f2809"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Diagnostics/DriverIdentityCorrelator.cs",
+      "bytes": 7815,
+      "sha256": "731f93890cc389a21b8017e4516e09e467cda5f3a5fd54e0705b2819bfa0f2a0",
+      "git_blob_sha1": "0a4669aa9ea9930c2a11eaf8fe24c2a5b0b5614e"
+    },
+    {
+      "path": "tests/WindowsTunController.Audit.Tests/DriverIdentityCorrelatorTests.cs",
+      "bytes": 5843,
+      "sha256": "2e8d6ca903630093d7193ca9d20dd0c248e2fb0eb5fa813ea5608d7e4fae40ce",
+      "git_blob_sha1": "fa989c13587199678fd6dca914b1febf46534706"
+    },
+    {
+      "path": ".github/workflows/audit-ci.yml",
+      "bytes": 24406,
+      "sha256": "c862613a3f5172d9e6da330ab2e742fb00831c72ad365b7ad5057f996a8f684a",
+      "git_blob_sha1": "1dce8284ad748e15fad2401925eae84b0518082d"
+    },
+    {
+      "path": "reports/audit-evidence/A02-IDENTITY-CORRELATION-AUDIT.md",
+      "bytes": 5934,
+      "sha256": "2cc0b1e888ea45a144ffe8394cb82fef7f37f1d9a98da15eadc91baae243050d",
+      "git_blob_sha1": "30e54f0a48c1ebbf8722ee5201dd9d13a6127176"
+    }
+  ]
+}
