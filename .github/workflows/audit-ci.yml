@@ -247,6 +247,33 @@ jobs:
           if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) {
             throw 'Diagnostics ZIP was not created.'
           }
+          if (Test-Path -LiteralPath (Join-Path $bundle 'collection-errors.txt')) {
+            Get-Content -LiteralPath (Join-Path $bundle 'collection-errors.txt')
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entryNames = @($archive.Entries | ForEach-Object FullName)
+            foreach ($relative in $required) {
+              $entry = "tun-diagnostics-smoke/$relative"
+              if ($entryNames -notcontains $entry) {
+                throw "Diagnostics ZIP is missing required entry: $entry"
+              }
+            }
+            if ($archive.Entries.Count -lt $required.Count) {
+              throw 'Diagnostics ZIP contains fewer entries than the required output set.'
+            }
+          } finally {
+            $archive.Dispose()
+          }
+          $expanded = Join-Path $env:RUNNER_TEMP 'tun-diagnostics-smoke-zip-verified'
+          Expand-Archive -LiteralPath $zip -DestinationPath $expanded -Force
+          foreach ($relative in $required) {
+            $expandedPath = Join-Path $expanded ("tun-diagnostics-smoke/" + $relative)
+            if (-not (Test-Path -LiteralPath $expandedPath -PathType Leaf)) {
+              throw "Expanded diagnostics ZIP is missing required output: $relative"
+            }
+          }
           $snapshot = Get-Content -LiteralPath (Join-Path $bundle 'network/network-snapshot.json') -Raw | ConvertFrom-Json
           if ($snapshot.schemaVersion -ne 1) { throw 'Diagnostics bundle contains an invalid network snapshot schema.' }
           $manifest = Import-Csv -LiteralPath (Join-Path $bundle 'manifest.csv')
