@@ -47,6 +47,8 @@ if (args.Length > 0 && args[0] == "--diagnostics-bundle")
         "TUN-Diagnostics-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
     try
     {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Full diagnostics collection is supported on Windows only.");
         var result = new DiagnosticsBundleCollector().Collect(bundleOutput, days, controllerLogs, !noZip);
         Console.WriteLine($"Summary: {result.SummaryPath}");
         Console.WriteLine($"Manifest: {result.ManifestPath}");
