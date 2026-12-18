@@ -33,6 +33,8 @@ public static class DriverIdentityCorrelator
         var serviceRows = services.ToArray();
         var processRows = processes.ToArray();
         var edges = new List<IdentityCorrelationEdge>();
+        var unresolvedAssociationWithoutDeviceKey = associationRows.Any(x =>
+            string.IsNullOrWhiteSpace(x.DeviceId) && !string.Equals(x.ReferenceStatus, "resolved", StringComparison.Ordinal));
 
         foreach (var adapter in adapterRows.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
         {
@@ -70,7 +72,8 @@ public static class DriverIdentityCorrelator
                 var driverNames = associationMatches.Select(x => x.DriverName)
                     .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 var validDrivers = driverNames.Where(name => Match(systemRows, name, x => x.Name).Length == 1).ToArray();
-                var status = associationMatches.Length == 0 ? "missing"
+                var status = associationMatches.Length == 0
+                    ? unresolvedAssociationWithoutDeviceKey ? "partial" : "missing"
                     : associationMatches.Length > 1 || driverNames.Length > 1 ? "ambiguous"
                     : validDrivers.Length == 1 ? "verified" : "missing";
                 edges.Add(new IdentityCorrelationEdge("pnp-device:" + device.DeviceId,
