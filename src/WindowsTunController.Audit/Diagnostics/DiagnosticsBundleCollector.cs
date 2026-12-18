@@ -143,7 +143,24 @@ public sealed class DiagnosticsBundleCollector
             File.WriteAllText(target, string.Join(Environment.NewLine, rows) + Environment.NewLine, Utf8);
             Record("Events:" + logName + ":" + fileName, "SUCCESS", target, $"Records={Math.Max(0, rows.Count - 1)}; limit={limit}");
         }
-        catch (Exception ex) { Fail("Events:" + logName + ":" + fileName, target, ex); }
+        catch (Exception ex)
+        {
+            // Keep the bundle shape deterministic even when a Windows image does not
+            // expose a requested event channel (for example, Application on a runner).
+            // The empty CSV is explicitly paired with a FAILED manifest/error record;
+            // it must never be interpreted as evidence that no events occurred.
+            try
+            {
+                const string header = "TimeCreated,Id,Level,Provider,Machine,ProcessId,ThreadId,Message";
+                File.WriteAllText(target, header + Environment.NewLine, Utf8);
+            }
+            catch (Exception writeException)
+            {
+                AddError("Events:" + logName + ":" + fileName + ":Placeholder", writeException);
+            }
+
+            Fail("Events:" + logName + ":" + fileName, target, ex);
+        }
     }
 
     private void CollectReliability(string root, int days)
