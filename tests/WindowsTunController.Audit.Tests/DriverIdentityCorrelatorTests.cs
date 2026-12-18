@@ -101,7 +101,7 @@ public sealed class DriverIdentityCorrelatorTests
         var result = Resolve([], [new PnpDeviceIdentityInput("ROOT\\X", null)], [], [],
             [new DriverAssociationIdentityInput(null, null, "unresolved")], [], []);
 
-        Assert.AreEqual("partial", Edge(result, @"pnp-device:ROOT\\X", "system-driver").Status);
+        Assert.AreEqual("partial", Edge(result, @"pnp-device:ROOT\X", "system-driver").Status);
     }
 
     private static IdentityCorrelationResult Resolve(
