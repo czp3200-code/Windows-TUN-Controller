@@ -5,11 +5,29 @@ namespace WindowsTunController.Audit.Native;
 
 internal static class AdapterIdentityResolver
 {
+    internal delegate uint GuidToLuidNativeCall(ref Guid interfaceGuid, out NativeNetLuid interfaceLuid);
+    internal delegate uint LuidToIndexNativeCall(ref NativeNetLuid interfaceLuid, out uint interfaceIndex);
+
     internal static AdapterIdentitySnapshot Resolve(
         string adapterGuid,
         int? ipv4Index,
         int? ipv6Index,
-        IReadOnlyList<IpInterfaceMetricSnapshot> interfaceMetrics)
+        IReadOnlyList<IpInterfaceMetricSnapshot> interfaceMetrics) =>
+        Resolve(
+            adapterGuid,
+            ipv4Index,
+            ipv6Index,
+            interfaceMetrics,
+            IpHelperNativeMethods.ConvertInterfaceGuidToLuid,
+            IpHelperNativeMethods.ConvertInterfaceLuidToIndex);
+
+    internal static AdapterIdentitySnapshot Resolve(
+        string adapterGuid,
+        int? ipv4Index,
+        int? ipv6Index,
+        IReadOnlyList<IpInterfaceMetricSnapshot> interfaceMetrics,
+        GuidToLuidNativeCall convertGuidToLuid,
+        LuidToIndexNativeCall convertLuidToIndex)
     {
         if (!Guid.TryParse(adapterGuid, out var guid))
             return Failure("invalid-guid", "Adapter ID is not a valid GUID.");
@@ -18,7 +36,7 @@ internal static class AdapterIdentityResolver
         NativeNetLuid luid;
         try
         {
-            status = IpHelperNativeMethods.ConvertInterfaceGuidToLuid(ref guid, out luid);
+            status = convertGuidToLuid(ref guid, out luid);
         }
         catch (Exception exception)
         {
@@ -30,7 +48,7 @@ internal static class AdapterIdentityResolver
 
         try
         {
-            status = IpHelperNativeMethods.ConvertInterfaceLuidToIndex(ref luid, out var nativeIndex);
+            status = convertLuidToIndex(ref luid, out var nativeIndex);
             if (status != 0)
                 return new AdapterIdentitySnapshot(luid.Value, null, "luid-to-index-failed",
                     [new Win32Exception(unchecked((int)status)).Message]);
