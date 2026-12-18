@@ -94,4 +94,73 @@ public sealed class AdapterIdentityResolverTests
         Assert.IsNull(result.NativeInterfaceIndex);
         Assert.AreEqual(1, result.Errors.Count);
     }
+
+    [TestMethod]
+    public void Guid_to_luid_native_error_code_is_preserved_as_failure_without_calling_next_api()
+    {
+        var indexCallCount = 0;
+        AdapterIdentityResolver.GuidToLuidNativeCall guidToLuid =
+            (ref Guid _, out NativeNetLuid luid) => { luid = default; return 1168; };
+        AdapterIdentityResolver.LuidToIndexNativeCall luidToIndex =
+            (ref NativeNetLuid _, out uint index) => { indexCallCount++; index = 0; return 0; };
+
+        var result = AdapterIdentityResolver.Resolve(
+            Guid.NewGuid().ToString(), 7, 19, [], guidToLuid, luidToIndex);
+
+        Assert.AreEqual("guid-to-luid-failed", result.Status);
+        Assert.IsNull(result.InterfaceLuid);
+        Assert.IsNull(result.NativeInterfaceIndex);
+        Assert.AreEqual(0, indexCallCount);
+        Assert.AreEqual(1, result.Errors.Count);
+    }
+
+    [TestMethod]
+    public void Guid_to_luid_native_exception_is_reported_as_failure()
+    {
+        AdapterIdentityResolver.GuidToLuidNativeCall guidToLuid =
+            (ref Guid _, out NativeNetLuid luid) => throw new EntryPointNotFoundException("missing conversion entry point");
+        AdapterIdentityResolver.LuidToIndexNativeCall luidToIndex =
+            (ref NativeNetLuid _, out uint index) => { index = 0; return 0; };
+
+        var result = AdapterIdentityResolver.Resolve(
+            Guid.NewGuid().ToString(), 7, 19, [], guidToLuid, luidToIndex);
+
+        Assert.AreEqual("guid-to-luid-failed", result.Status);
+        Assert.IsNull(result.InterfaceLuid);
+        Assert.IsTrue(result.Errors.Single().Contains("missing conversion entry point", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void Luid_to_index_native_error_code_preserves_luid_and_does_not_claim_success()
+    {
+        AdapterIdentityResolver.GuidToLuidNativeCall guidToLuid =
+            (ref Guid _, out NativeNetLuid luid) => { luid = new NativeNetLuid { Value = 123 }; return 0; };
+        AdapterIdentityResolver.LuidToIndexNativeCall luidToIndex =
+            (ref NativeNetLuid _, out uint index) => { index = 0; return 1168; };
+
+        var result = AdapterIdentityResolver.Resolve(
+            Guid.NewGuid().ToString(), 7, 19, [], guidToLuid, luidToIndex);
+
+        Assert.AreEqual("luid-to-index-failed", result.Status);
+        Assert.AreEqual((ulong)123, result.InterfaceLuid);
+        Assert.IsNull(result.NativeInterfaceIndex);
+        Assert.AreEqual(1, result.Errors.Count);
+    }
+
+    [TestMethod]
+    public void Luid_to_index_native_exception_is_reported_with_resolved_luid()
+    {
+        AdapterIdentityResolver.GuidToLuidNativeCall guidToLuid =
+            (ref Guid _, out NativeNetLuid luid) => { luid = new NativeNetLuid { Value = 123 }; return 0; };
+        AdapterIdentityResolver.LuidToIndexNativeCall luidToIndex =
+            (ref NativeNetLuid _, out uint index) => throw new DllNotFoundException("iphlpapi unavailable");
+
+        var result = AdapterIdentityResolver.Resolve(
+            Guid.NewGuid().ToString(), 7, 19, [], guidToLuid, luidToIndex);
+
+        Assert.AreEqual("luid-to-index-failed", result.Status);
+        Assert.AreEqual((ulong)123, result.InterfaceLuid);
+        Assert.IsNull(result.NativeInterfaceIndex);
+        Assert.IsTrue(result.Errors.Single().Contains("iphlpapi unavailable", StringComparison.Ordinal));
+    }
 }
