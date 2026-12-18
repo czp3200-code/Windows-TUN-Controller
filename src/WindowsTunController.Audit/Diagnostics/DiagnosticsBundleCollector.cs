@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using System.IO.Compression;
 using System.Management;
@@ -121,7 +122,7 @@ public sealed class DiagnosticsBundleCollector
         var target = Path.Combine(root, "events", fileName);
         try
         {
-            using var query = new EventLogQuery(logName, PathType.LogName, xpath) { ReverseDirection = true };
+            var query = new EventLogQuery(logName, PathType.LogName, xpath) { ReverseDirection = true };
             using var reader = new EventLogReader(query);
             var rows = new List<string> { "TimeCreated,Id,Level,Provider,Machine,ProcessId,ThreadId,Message" };
             for (var count = 0; count < limit; count++)
@@ -178,6 +179,22 @@ public sealed class DiagnosticsBundleCollector
             Record("ReliabilityHistory", "SUCCESS", target, $"Records={rows.Count}");
         }
         catch (Exception ex) { Fail("ReliabilityHistory", target, ex); }
+    }
+
+    private void CollectNativeSnapshot(string root)
+    {
+        var target = Path.Combine(root, "network", "network-snapshot.json");
+        try
+        {
+            var snapshot = new NetworkSnapshotCollector().Collect();
+            File.WriteAllText(target, JsonSerializer.Serialize(snapshot, JsonOptions), Utf8);
+            var status = snapshot.Errors.Count == 0 ? "SUCCESS" : "PARTIAL";
+            foreach (var error in snapshot.Errors)
+                _errors.Add($"NativeNetworkSnapshot/{error.Scope}: {error.ErrorType}: {error.Message}");
+            Record("NativeNetworkSnapshot", status, target,
+                $"Adapters={snapshot.Adapters.Count}; Routes={snapshot.Routes.Count}; InterfaceMetrics={snapshot.InterfaceMetrics.Count}; Errors={snapshot.Errors.Count}");
+        }
+        catch (Exception ex) { Fail("NativeNetworkSnapshot", target, ex); }
     }
 
     private void CollectNetworkReadOnly(string root)
