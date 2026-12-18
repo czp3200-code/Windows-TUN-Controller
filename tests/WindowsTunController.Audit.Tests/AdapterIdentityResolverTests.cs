@@ -70,6 +70,35 @@ public sealed class AdapterIdentityResolverTests
     }
 
     [TestMethod]
+    public void Missing_ipv4_family_row_is_partial_not_a_false_success()
+    {
+        var metrics = new[]
+        {
+            new IpInterfaceMetricSnapshot("ipv6", 123, 19, 20, false, 1500)
+        };
+
+        var result = AdapterIdentityResolver.ValidateMapped(123, 7, 7, 19, metrics);
+
+        Assert.AreEqual("partial", result.Status);
+        Assert.IsTrue(result.Errors.Any(error => error.Contains("ipv4", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void A_same_index_ipv6_row_with_a_different_luid_cannot_satisfy_ipv6_association()
+    {
+        var metrics = new[]
+        {
+            new IpInterfaceMetricSnapshot("ipv4", 123, 7, 10, false, 1500),
+            new IpInterfaceMetricSnapshot("ipv6", 999, 19, 20, false, 1500)
+        };
+
+        var result = AdapterIdentityResolver.ValidateMapped(123, 7, 7, 19, metrics);
+
+        Assert.AreEqual("partial", result.Status);
+        Assert.IsTrue(result.Errors.Any(error => error.Contains("ipv6", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
     public void Duplicate_family_rows_are_reported_as_inconsistent()
     {
         var metrics = new[]
@@ -82,6 +111,22 @@ public sealed class AdapterIdentityResolverTests
         var result = AdapterIdentityResolver.ValidateMapped(123, 7, 7, 19, metrics);
 
         Assert.AreEqual("inconsistent", result.Status);
+    }
+
+    [TestMethod]
+    public void Duplicate_ipv6_family_rows_are_reported_as_inconsistent()
+    {
+        var metrics = new[]
+        {
+            new IpInterfaceMetricSnapshot("ipv4", 123, 7, 10, false, 1500),
+            new IpInterfaceMetricSnapshot("ipv6", 123, 19, 20, false, 1500),
+            new IpInterfaceMetricSnapshot("ipv6", 123, 19, 21, false, 1500)
+        };
+
+        var result = AdapterIdentityResolver.ValidateMapped(123, 7, 7, 19, metrics);
+
+        Assert.AreEqual("inconsistent", result.Status);
+        Assert.IsTrue(result.Errors.Any(error => error.Contains("ipv6", StringComparison.Ordinal)));
     }
 
     [TestMethod]
