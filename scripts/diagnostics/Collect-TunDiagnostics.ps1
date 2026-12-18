@@ -17,6 +17,7 @@ New-Item -ItemType Directory -Path $root -Force | Out-Null
 $errors = New-Object System.Collections.Generic.List[string]
 $manifest = New-Object System.Collections.Generic.List[object]
 $start = (Get-Date).AddDays(-$Days)
+New-Item -ItemType Directory -Path (Join-Path $root 'events') -Force | Out-Null
 
 function Add-Record {
     param([string]$Name,[string]$Status,[string]$Path,[string]$Detail)
@@ -26,6 +27,7 @@ function Add-Record {
 }
 function Save-Text {
     param([string]$Name,[scriptblock]$Action)
+    $ErrorActionPreference = 'Stop'
     $target = Join-Path $root $Name
     try {
         $parent = Split-Path -Parent $target
@@ -190,7 +192,7 @@ $summary += "Completed: $((Get-Date).ToString('o'))"
 $summary += "Output: $root"
 $summary += "PowerShell: $($PSVersionTable.PSVersion)"
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+$principal = New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList $identity
 $isElevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $summary += "Elevated: $isElevated"
 $summary += ''
