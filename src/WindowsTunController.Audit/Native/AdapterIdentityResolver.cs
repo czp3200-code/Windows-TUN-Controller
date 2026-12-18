@@ -52,11 +52,12 @@ internal static class AdapterIdentityResolver
     {
         var errors = new List<string>();
         var complete = true;
+        var inconsistent = false;
 
         ValidateFamily("ipv4", ipv4Index, compareNativeIndex: true);
         ValidateFamily("ipv6", ipv6Index, compareNativeIndex: false);
 
-        var resultStatus = errors.Count > 0 ? "inconsistent" : complete ? "collected" : "partial";
+        var resultStatus = inconsistent ? "inconsistent" : complete ? "collected" : "partial";
         return new AdapterIdentitySnapshot(luid, nativeIndex, resultStatus, errors);
 
         void ValidateFamily(string family, int? managedIndex, bool compareNativeIndex)
@@ -75,16 +76,23 @@ internal static class AdapterIdentityResolver
 
             if (matches.Length != 1)
             {
+                inconsistent = true;
                 errors.Add($"{family}: expected one native interface-table row for the mapped LUID, found {matches.Length}.");
                 return;
             }
 
             var nativeFamilyIndex = matches[0].InterfaceIndex;
             if (managedIndex is not null && (uint)managedIndex.Value != nativeFamilyIndex)
+            {
+                inconsistent = true;
                 errors.Add($"{family}: managed Interface Index {managedIndex} does not match native Interface Index {nativeFamilyIndex}.");
+            }
 
             if (compareNativeIndex && nativeIndex != nativeFamilyIndex)
+            {
+                inconsistent = true;
                 errors.Add($"LUID conversion Interface Index {nativeIndex} does not match the IPv4 native Interface Index {nativeFamilyIndex}.");
+            }
         }
     }
 
