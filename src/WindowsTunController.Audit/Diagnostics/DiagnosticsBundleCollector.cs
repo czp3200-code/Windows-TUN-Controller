@@ -108,8 +108,8 @@ public sealed class DiagnosticsBundleCollector
         var milliseconds = Math.Max(1L, (long)(DateTimeOffset.UtcNow - start).TotalMilliseconds);
         var xpath = $"*[System[TimeCreated[timediff(@SystemTime) <= {milliseconds}]]]";
         ReadEventLog(root, logName, logName + "-events.csv", xpath, 5000);
-        var ids = "41 or 6008 or 1001 or 4101 or 1000 or 1026 or 7031 or 7034 or 219 or 4201";
-        var criticalXPath = $"*[System[(EventID={ids}) and TimeCreated[timediff(@SystemTime) <= {milliseconds}]]]";
+        var ids = "EventID=41 or EventID=6008 or EventID=1001 or EventID=4101 or EventID=1000 or EventID=1026 or EventID=7031 or EventID=7034 or EventID=219 or EventID=4201";
+        var criticalXPath = $"*[System[({ids}) and TimeCreated[timediff(@SystemTime) <= {milliseconds}]]]";
         ReadEventLog(root, logName, logName + "-critical-events.csv", criticalXPath, 3000);
     }
 
@@ -267,6 +267,12 @@ public sealed class DiagnosticsBundleCollector
         {
             var sourceRoot = Path.GetFullPath(controllerLogPath);
             if (!Directory.Exists(sourceRoot)) throw new DirectoryNotFoundException("Controller log directory does not exist.");
+            var normalizedRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var normalizedSource = sourceRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (string.Equals(sourceRoot, root, StringComparison.OrdinalIgnoreCase) ||
+                normalizedSource.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase) ||
+                normalizedRoot.StartsWith(normalizedSource, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Controller log source and diagnostics output directories must not overlap.");
             Directory.CreateDirectory(targetRoot);
             var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".log", ".json", ".txt", ".csv", ".evtx" };
             var copied = 0;
@@ -360,8 +366,7 @@ the corresponding fault did not occur.
         _ => value.ToString() ?? value
     };
 
-    private static string Csv(string value) => "\"" + value.Replace("\"", "\"\"").Replace("\r", " ").Replace("
-", " ") + "\"";
+    private static string Csv(string value) => "\"" + value.Replace("\"", "\"\"").Replace("\r", " ").Replace("\n", " ") + "\"";
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private sealed record CollectionRecord(string Time, string Name, string Status, string Path, string Detail);
