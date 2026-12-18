@@ -7,6 +7,7 @@
 - A-01 accepted source snapshot: `5fd8515bc314b1f60935f0e6132a8576b35c9b9a`
 - A-02 implementation source commit: `153437d25ee359bf103ef898f1d61283a702077f`
 - A-02 CI hardening follow-up: `5839ccb2809b8b55bf1b4308e1186578bf3dfdb2`
+- A-02 final evidence/report snapshot: `7c290be1733299562e3f078615910f4007887087`
 - Audit scope: read-only Windows WMI inventory and deterministic identity correlation.
 
 ## 1. Second-round implementation
@@ -67,19 +68,21 @@ These are pure deterministic mapping tests and do not modify operating-system st
 
 ## 4. Windows native association verification
 
-CI run `50311481597` completed successfully for implementation commit `153437d25ee359bf103ef898f1d61283a702077f`.
+CI run `50311481597` completed successfully for implementation commit `153437d25ee359bf103ef898f1d61283a702077f`. A stricter follow-up run `50311917736` completed successfully for the workflow hardening commit `5839ccb2809b8b55bf1b4308e1186578bf3dfdb2` and report snapshot `7c290be1733299562e3f078615910f4007887087`.
 
-Observed on the Windows runner during the native diagnostics bundle smoke test:
+Observed on the Windows runner during the final native diagnostics bundle smoke test:
 
 - PnP device records: 61
 - `Win32_SystemDriverPNPEntity` association records: 44
+- resolved Antecedent/Dependent object-path pairs: 44
 - identity graph edges: 432
 - Windows read-only collection smoke test: passed
 - diagnostics bundle / ZIP integrity smoke test: passed
+- CI assertion requiring resolved native association keys: passed
+
+This verifies the WMI reference representation and key extraction on the Windows runner. It does not establish a complete real-machine TUN/vendor-driver ownership chain on the user's Windows 11 host.
 
 The run reported one expected environment limitation: the Application event channel was absent on the runner. The collector preserved a header-only CSV and an explicit FAILED manifest/error record; this was not treated as an empty successful event collection.
-
-A follow-up CI assertion was added in commit `5839ccb2809b8b55bf1b4308e1186578bf3dfdb2` to require at least one resolvable Antecedent/Dependent key whenever the native association query returns rows. That additional assertion is awaiting its own CI run; it must not be represented as already validated by run `50311481597`.
 
 ## 5. Remaining acceptance boundary
 
@@ -91,4 +94,4 @@ A follow-up CI assertion was added in commit `5839ccb2809b8b55bf1b4308e1186578bf
 
 ## 6. Decision
 
-A-02 second-round source implementation and pure mapping tests are present. The first implementation CI run passed on Ubuntu and Windows, including Windows WMI inventory collection. The additional resolved-reference CI assertion remains pending. A-02 must not be marked fully accepted until that assertion is validated and Windows 11 real-machine evidence is reviewed.
+A-02 second-round source implementation and pure mapping tests are present. Both implementation and strict follow-up CI runs passed on Ubuntu and Windows. The Windows runner resolved all 44 returned native driver association pairs. A-02 source/CI acceptance is complete for this round; final real-machine acceptance remains pending until Windows 11 evidence is reviewed.
