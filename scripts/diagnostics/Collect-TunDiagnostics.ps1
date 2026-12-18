@@ -151,7 +151,7 @@ if ($ControllerLogPath) {
     $destRoot = Join-Path $root 'controller-artifacts'
     New-Item -ItemType Directory -Path $destRoot -Force | Out-Null
     $allowed = @('.log','.json','.txt','.csv','.evtx')
-    $copied = 0
+    $script:copied = 0
     try {
         Get-ChildItem -LiteralPath $sourceRoot -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object {
@@ -189,7 +189,10 @@ $summary += "Started window: $($start.ToString('o'))"
 $summary += "Completed: $((Get-Date).ToString('o'))"
 $summary += "Output: $root"
 $summary += "PowerShell: $($PSVersionTable.PSVersion)"
-$summary += "Elevated: $([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+$isElevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$summary += "Elevated: $isElevated"
 $summary += ''
 $summary += 'Collection status counts (not a statement about whether a fault occurred):'
 foreach ($c in $counts) { $summary += ("{0}: {1}" -f $c.Name,$c.Count) }
