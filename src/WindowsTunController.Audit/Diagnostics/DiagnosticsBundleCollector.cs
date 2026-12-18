@@ -1,13 +1,13 @@
 using System.Diagnostics.Eventing.Reader;
 using System.IO.Compression;
 using System.Management;
-using System.Security.Principal;
+using System.Security.Principal;\nusing System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 
 namespace WindowsTunController.Audit.Diagnostics;
 
-public sealed class DiagnosticsBundleCollector
+[SupportedOSPlatform("windows")]\npublic sealed class DiagnosticsBundleCollector
 {
     private readonly List<CollectionRecord> _manifest = [];
     private readonly List<string> _errors = [];
@@ -44,7 +44,7 @@ public sealed class DiagnosticsBundleCollector
         CollectEvents(root, "System", days);
         CollectEvents(root, "Application", days);
         CollectReliability(root, days);
-        CollectNetworkReadOnly(root);
+        CollectNetworkReadOnly(root);\n        CollectNativeSnapshot(root);
         CollectWerInventory(root, days);
         if (!string.IsNullOrWhiteSpace(controllerLogPath))
             CopyControllerArtifacts(root, controllerLogPath);
