@@ -32,8 +32,8 @@ public sealed class DriverIdentityCorrelatorTests
             [new PnpDeviceIdentityInput("ROOT\\DUP", null), new PnpDeviceIdentityInput("root\\dup", null)],
             [], [], [], [], []);
 
-        Assert.AreEqual("missing", Edge(result, "adapter:missing", "pnp-device").Status);
-        Assert.AreEqual("ambiguous", Edge(result, "adapter:duplicate", "pnp-device").Status);
+        Assert.AreEqual("missing", Edge(result, @"network-adapter:ROOT\\MISSING", "pnp-device").Status);
+        Assert.AreEqual("ambiguous", Edge(result, @"network-adapter:ROOT\\DUP", "pnp-device").Status);
     }
 
     [TestMethod]
