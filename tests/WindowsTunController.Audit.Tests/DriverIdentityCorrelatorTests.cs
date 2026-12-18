@@ -18,9 +18,9 @@ public sealed class DriverIdentityCorrelatorTests
             [new ServiceIdentityInput("tunservice", 424, "Running")],
             [new ProcessIdentityInput(424, "20261218120000.000000+000")]);
 
-        Assert.AreEqual("verified", Edge(result, "adapter:TUN", "pnp-device").Status);
-        Assert.AreEqual("verified", Edge(result, @"pnp-device:ROOT\TUN\0001", "signed-driver").Status);
-        Assert.AreEqual("verified", Edge(result, @"pnp-device:ROOT\TUN\0001", "system-driver:tunservice").Status);
+        Assert.AreEqual("verified", Edge(result, @"network-adapter:ROOT\TUN\0001", @"pnp-device:root\tun\0001").Status);
+        Assert.AreEqual("verified", Edge(result, @"pnp-device:root\tun\0001", @"signed-driver:ROOT\TUN\0001:oem1.inf").Status);
+        Assert.AreEqual("verified", Edge(result, @"pnp-device:root\tun\0001", "system-driver:tunservice").Status);
         Assert.AreEqual("verified", Edge(result, "service:tunservice", "process:424:20261218120000.000000+000").Status);
     }
 
