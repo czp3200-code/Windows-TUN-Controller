@@ -69,7 +69,7 @@ public static class DriverIdentityCorrelator
             {
                 var driverNames = associationMatches.Select(x => x.DriverName)
                     .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                var validDrivers = driverNames.Where(name => Match(systemRows, name, x => x.Name).Count == 1).ToArray();
+                var validDrivers = driverNames.Where(name => Match(systemRows, name, x => x.Name).Length == 1).ToArray();
                 var status = associationMatches.Length == 0 ? "missing"
                     : associationMatches.Length > 1 || driverNames.Length > 1 ? "ambiguous"
                     : validDrivers.Length == 1 ? "verified" : "missing";
