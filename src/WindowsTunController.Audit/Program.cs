@@ -54,6 +54,11 @@ if (args.Length > 0 && args[0] == "--diagnostics-bundle")
         Console.WriteLine($"Manifest: {result.ManifestPath}");
         Console.WriteLine($"Errors: {result.ErrorsPath}");
         Console.WriteLine($"Collection records: {result.CollectionRecords}; errors: {result.ErrorCount}");
+        if (File.Exists(result.ErrorsPath))
+        {
+            foreach (var error in File.ReadLines(result.ErrorsPath).Where(line => line != "No collection errors were reported."))
+                Console.Error.WriteLine($"Collection error: {error}");
+        }
         if (result.ZipPath is not null) Console.WriteLine($"ZIP: {result.ZipPath}");
         Console.WriteLine("No system network configuration was modified. No logs were uploaded.");
         return;
