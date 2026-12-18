@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace WindowsTunController.Audit.Diagnostics;
 
 public sealed record AdapterIdentityInput(string Name, string? DeviceId);
@@ -39,16 +37,23 @@ public static class DriverIdentityCorrelator
         foreach (var adapter in adapterRows.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
         {
             var matches = Match(deviceRows, adapter.DeviceId, x => x.DeviceId);
-            edges.Add(BuildEdge("adapter:" + adapter.Name, "pnp-device", matches.Count,
-                matches.Count == 1 ? "verified" : matches.Count == 0 ? "missing" : "ambiguous",
+            var source = string.IsNullOrWhiteSpace(adapter.DeviceId)
+                ? "network-adapter:" + adapter.Name : "network-adapter:" + adapter.DeviceId;
+            var target = matches.Length == 1 ? "pnp-device:" + matches[0].DeviceId : "pnp-device";
+            var status = matches.Length == 1 ? "verified" : matches.Length == 0 ? "missing" : "ambiguous";
+            edges.Add(BuildEdge(source, target, status,
                 "Win32_NetworkAdapter.PNPDeviceID = Win32_PnPEntity.DeviceID"));
         }
 
         foreach (var device in deviceRows.OrderBy(x => x.DeviceId, StringComparer.OrdinalIgnoreCase))
         {
             var signedMatches = Match(signedRows, device.DeviceId, x => x.DeviceId);
-            edges.Add(BuildEdge("pnp-device:" + device.DeviceId, "signed-driver", signedMatches.Count,
-                signedMatches.Count == 1 ? "verified" : signedMatches.Count == 0 ? "missing" : "ambiguous",
+            var signedTarget = signedMatches.Length == 1
+                ? "signed-driver:" + signedMatches[0].DeviceId + ":" + (signedMatches[0].InfName ?? "inf-unknown")
+                : "signed-driver";
+            var signedStatus = signedMatches.Length == 1 ? "verified"
+                : signedMatches.Length == 0 ? "missing" : "ambiguous";
+            edges.Add(BuildEdge("pnp-device:" + device.DeviceId, signedTarget, signedStatus,
                 "Win32_PnPEntity.DeviceID = Win32_PnPSignedDriver.DeviceID"));
 
             var associationMatches = associationRows
@@ -76,9 +81,9 @@ public static class DriverIdentityCorrelator
             if (!string.IsNullOrWhiteSpace(device.ServiceName))
             {
                 var serviceMatches = Match(serviceRows, device.ServiceName, x => x.Name);
-                edges.Add(BuildEdge("pnp-device:" + device.DeviceId, "service:" + device.ServiceName,
-                    serviceMatches.Count, serviceMatches.Count == 1 ? "verified" :
-                    serviceMatches.Count == 0 ? "missing" : "ambiguous",
+                edges.Add(BuildEdge("pnp-device:" + device.DeviceId,
+                    serviceMatches.Length == 1 ? "service:" + serviceMatches[0].Name : "service:" + device.ServiceName,
+                    serviceMatches.Length == 1 ? "verified" : serviceMatches.Length == 0 ? "missing" : "ambiguous",
                     "Win32_PnPEntity.Service = Win32_Service.Name (cross-check)"));
             }
         }
@@ -111,7 +116,7 @@ public static class DriverIdentityCorrelator
             .ToArray());
     }
 
-    private static IdentityCorrelationEdge BuildEdge(string source, string target, int count, string status, string basis) =>
+    private static IdentityCorrelationEdge BuildEdge(string source, string target, string status, string basis) =>
         new(source, target, status, basis);
 
     private static T[] Match<T>(IEnumerable<T> rows, string? key, Func<T, string> selector) =>
