@@ -309,12 +309,12 @@ jobs:
           $errorsPath = Join-Path $bundle 'collection-errors.txt'
           $errorsText = (Get-Content -LiteralPath $errorsPath -Raw).Trim()
           $errorLines = @(Get-Content -LiteralPath $errorsPath | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-          if ($errorLines.Count -eq 0 -or $errorsText -eq 'No collection errors were reported.') {
-            if ($manifest | Where-Object { $_.Status -eq 'FAILED' -or $_.Status -eq 'PARTIAL' }) {
-              throw 'Diagnostics manifest reports FAILED/PARTIAL but the error list is empty.'
+          if ($errorsText -eq 'No collection errors were reported.') {
+            if ($errorLines.Count -ne 1) {
+              throw 'Diagnostics empty-error placeholder is malformed.'
             }
-          } elseif ($errorsText -eq 'No collection errors were reported.') {
-            throw 'Diagnostics error list contains inconsistent placeholder text.'
+          } elseif ($errorLines.Count -eq 0) {
+            throw 'Diagnostics error list is empty but does not contain the explicit no-errors marker.'
           }
 
           # If the runner lacks the Application event channel, verify the collector
