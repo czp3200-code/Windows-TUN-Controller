@@ -1,0 +1,149 @@
+{
+  "schema": "windows-tun-controller.sha256-evidence.v1",
+  "evidence_kind": "A01_FINAL_SOURCE_SNAPSHOT",
+  "repository": "czp3200-code/Windows-TUN-Controller",
+  "branch": "feature/native-diagnostics-collector",
+  "pull_request": {
+    "number": 8,
+    "state": "open",
+    "draft": true,
+    "merged": false
+  },
+  "a01_baseline_commit": "50cba1e079bfdbb714efe200b26c3d7f1ef6ed29",
+  "audited_head_commit": "5fd8515bc314b1f60935f0e6132a8576b35c9b9a",
+  "baseline_comparison": {
+    "status": "ahead",
+    "ahead_by": 6,
+    "behind_by": 0,
+    "total_commits": 6,
+    "changed_files_between_baseline_and_head": [
+      "reports/audit-evidence/A01-SHA256-MANIFEST-b7478151790d11371c90d21b654523b68319f81f.json",
+      "src/WindowsTunController.Audit/Native/AdapterIdentityResolver.cs",
+      "src/WindowsTunController.Audit/NetworkSnapshotCollector.cs",
+      "tests/WindowsTunController.Audit.Tests/AdapterIdentityResolverTests.cs",
+      "tests/WindowsTunController.Audit.Tests/NetworkSnapshotCollectorCoverageTests.cs"
+    ]
+  },
+  "ci": {
+    "workflow_run_id": 50309304579,
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "build-and-test (ubuntu-latest)",
+        "conclusion": "success",
+        "build": "success",
+        "test": "success",
+        "windows_only_steps": "skipped"
+      },
+      {
+        "name": "build-and-test (windows-latest)",
+        "conclusion": "success",
+        "abi_probe": "success",
+        "build": "success",
+        "test": "success",
+        "read_only_collection_smoke": "success",
+        "diagnostics_bundle_smoke": "success"
+      }
+    ],
+    "artifacts": [
+      {
+        "name": "windows-sdk-abi-probe",
+        "artifact_id": 17232216767,
+        "size_bytes": 1080,
+        "github_reported_digest": "sha256:c2051d7f4da9ee8b891e6a478acef5ff60d80e9c58dfd64f09d1b320f817c327",
+        "expired": false
+      }
+    ]
+  },
+  "hash_method": {
+    "algorithm": "SHA-256",
+    "input": "exact UTF-8 file content retrieved at audited_head_commit",
+    "known_answer_test": "SHA-256('abc') matched ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "cross_check": "key source files and prior manifest digest independently cross-checked with Python hashlib",
+    "git_blob_sha1": "retained separately as Git object cross-reference, not treated as SHA-256",
+    "scope": "all 13 files listed as changed in PR #8 at the audited head; not every file in the repository",
+    "self_hash": "excluded; detached manifest digest recorded separately"
+  },
+  "files": [
+    {
+      "path": ".github/workflows/audit-ci.yml",
+      "bytes": 21833,
+      "sha256": "028c241ee8ed2d25ca29b62bba53ffd84cb0129c318dd1f2603f19de05fdc680",
+      "git_blob_sha1": "0482c6a4c7d2c2c26933b9b27f94954fbc1e59e1"
+    },
+    {
+      "path": "reports/audit-evidence/A01-SHA256-MANIFEST-b7478151790d11371c90d21b654523b68319f81f.json",
+      "bytes": 4697,
+      "sha256": "f39fd9e096a477871ec320fd8326073cdbbfe7989fedb5ef523dd5a4c30f4865",
+      "git_blob_sha1": "9210718ff2987bd03d1a2f19ffeb4353857afb6e"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Diagnostics/DiagnosticsBundleCollector.cs",
+      "bytes": 22993,
+      "sha256": "fdf3ec3aae0d1ed3fdc9183cbc7df70f61f371ec9664fa01bfbc710f4eebf96c",
+      "git_blob_sha1": "b09fbef6af7744c295a6f692e7d1440640921dd8"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Models/NetworkSnapshot.cs",
+      "bytes": 2986,
+      "sha256": "a58b19b060f2c961af6d4e9dee9edd1b9ea15e5d19223e108bca31258f0e4a0c",
+      "git_blob_sha1": "ca5eaa69f91216bc7890b1f02e1627f41ffeca7c"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Native/AdapterIdentityResolver.cs",
+      "bytes": 4628,
+      "sha256": "c57b1cdc91b4c0637a6db7f80111f79aabaa7da07ddb41f4593b2607e4d43173",
+      "git_blob_sha1": "8fda15100e1200e51bc85f25f852850f4fe07f13"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Native/IpHelperNativeMethods.cs",
+      "bytes": 2921,
+      "sha256": "76dd6b2052b4196d90e6c14f09f0c472f8da1028fd05334f61b66d023db9f8ef",
+      "git_blob_sha1": "1b1550e30b3c85c5c8142b9eb28265910a1c8ad8"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/NetworkSnapshotCollector.cs",
+      "bytes": 8522,
+      "sha256": "98317a986f24c2ef1c3e4e23aaa62caf38c258ed98716fdd38a71e09e52013a0",
+      "git_blob_sha1": "b66339c72821af3a2a6cbf8446954e97345f062a"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/NetworkSnapshotDiffer.cs",
+      "bytes": 5858,
+      "sha256": "66d2bb03a11d00a1ca34578ed4a70653534cd263f920c203cc17f1cdaec859f8",
+      "git_blob_sha1": "9feeadc7c9716243c4b78124072c1f195806047f"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/Program.cs",
+      "bytes": 13196,
+      "sha256": "07ba8a6ee18a5fc1b7a9d136c73e82bb4d5d0dc199c7d9d2c4234e0c7c0063e5",
+      "git_blob_sha1": "efe3bc628fcb8e1d2d9f63066544287decbef962"
+    },
+    {
+      "path": "src/WindowsTunController.Audit/WindowsTunController.Audit.csproj",
+      "bytes": 532,
+      "sha256": "9a43f3766200bd3c2b3944c082dbac7ebf17280eee027180f9fc00a1a8740ec4",
+      "git_blob_sha1": "382c33c903ac0dbd808a066e0a4424b89f827f98"
+    },
+    {
+      "path": "tests/WindowsTunController.Audit.Tests/AdapterIdentityResolverTests.cs",
+      "bytes": 8364,
+      "sha256": "b56bf2d5573cf74f36979650fc25d8c88343099eecdeb7a55e9920e994943760",
+      "git_blob_sha1": "68b6d7040fb41d469c871ef87c15cbed23007821"
+    },
+    {
+      "path": "tests/WindowsTunController.Audit.Tests/NetworkSnapshotCollectorCoverageTests.cs",
+      "bytes": 1650,
+      "sha256": "253ce45f5b9ceb733db5e50b35e89e78afd4c057cd657e524e370d8b108dc848",
+      "git_blob_sha1": "d640cb84e3f4896ff3059c362268fc67e43a499e"
+    },
+    {
+      "path": "tests/WindowsTunController.Audit.Tests/NetworkSnapshotDifferTests.cs",
+      "bytes": 9899,
+      "sha256": "aa0017a899aacefd8f9aae9cfbb748e7afe5250260f56e0b458a25cd7f815a83",
+      "git_blob_sha1": "1764ae4eeae0664d15b7e66d0a07c6dfb045f692"
+    }
+  ]
+}
