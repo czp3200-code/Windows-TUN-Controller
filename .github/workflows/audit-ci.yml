@@ -232,6 +232,9 @@ jobs:
             'collection-errors.txt',
             'README-PRIVACY.txt',
             'network/network-snapshot.json',
+            'drivers/pnp-devices.json',
+            'drivers/pnp-system-driver-associations.json',
+            'drivers/identity-correlation.json',
             'events/System-events.csv',
             'events/Application-events.csv',
             'events/System-critical-events.csv',
@@ -278,6 +281,32 @@ jobs:
           if ($snapshot.schemaVersion -ne 1) { throw 'Diagnostics bundle contains an invalid network snapshot schema.' }
           $manifest = Import-Csv -LiteralPath (Join-Path $bundle 'manifest.csv')
           if ($manifest.Count -lt 10) { throw 'Diagnostics manifest is unexpectedly incomplete.' }
+
+          $identityRecord = @($manifest | Where-Object { $_.Name -eq 'DriverIdentityCorrelation' })
+          if ($identityRecord.Count -ne 1 -or $identityRecord[0].Status -ne 'SUCCESS') {
+            throw 'WMI driver identity correlation did not complete successfully.'
+          }
+          $pnpDevices = @(Get-Content -LiteralPath (Join-Path $bundle 'drivers/pnp-devices.json') -Raw | ConvertFrom-Json)
+          $driverAssociations = @(Get-Content -LiteralPath (Join-Path $bundle 'drivers/pnp-system-driver-associations.json') -Raw | ConvertFrom-Json)
+          $identityGraph = Get-Content -LiteralPath (Join-Path $bundle 'drivers/identity-correlation.json') -Raw | ConvertFrom-Json
+          if ($identityGraph.schemaVersion -ne 1) { throw 'Driver identity graph schema version is invalid.' }
+          $validEdgeStatuses = @('verified', 'partial', 'ambiguous', 'missing', 'not-applicable', 'error')
+          foreach ($edge in $identityGraph.edges) {
+            if ($edge.status -notin $validEdgeStatuses) { throw "Unknown identity edge status: $($edge.status)" }
+            if ([string]::IsNullOrWhiteSpace($edge.source) -or [string]::IsNullOrWhiteSpace($edge.target)) {
+              throw 'Identity graph contains an edge without stable source/target labels.'
+            }
+          }
+          foreach ($association in $driverAssociations) {
+            if ($association.referenceStatus -eq 'resolved' -and
+                ([string]::IsNullOrWhiteSpace($association.deviceId) -or [string]::IsNullOrWhiteSpace($association.driverName))) {
+              throw 'A resolved native WMI association is missing its device or driver key.'
+            }
+            if ($association.referenceStatus -notin @('resolved', 'unresolved')) {
+              throw "Unknown native WMI association reference status: $($association.referenceStatus)"
+            }
+          }
+          "WMI PnP devices: $($pnpDevices.Count); native driver associations: $($driverAssociations.Count); identity edges: $($identityGraph.edges.Count)"
 
           # Verify the ZIP contains every generated file and preserves the key
           # human-review records byte-for-byte without uploading diagnostic data.
