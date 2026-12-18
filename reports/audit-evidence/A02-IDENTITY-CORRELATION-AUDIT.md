@@ -3,69 +3,92 @@
 - Repository: `czp3200-code/Windows-TUN-Controller`
 - Branch: `feature/native-diagnostics-collector`
 - PR: `#8` (Draft; not merged)
-- Audited source commit: `5fd8515bc314b1f60935f0e6132a8576b35c9b9a`
-- Audit type: read-only source and WMI schema review
-- Code changes in this audit: none
+- A-01 baseline: `50cba1e079bfdbb714efe200b26c3d7f1ef6ed29`
+- A-01 accepted source snapshot: `5fd8515bc314b1f60935f0e6132a8576b35c9b9a`
+- A-02 implementation source commit: `153437d25ee359bf103ef898f1d61283a702077f`
+- A-02 CI hardening follow-up: `5839ccb2809b8b55bf1b4308e1186578bf3dfdb2`
+- Audit scope: read-only Windows WMI inventory and deterministic identity correlation.
 
-## 1. Current collection
+## 1. Second-round implementation
 
-`DiagnosticsBundleCollector.cs` currently writes independent WMI result sets:
+The following identity fields are now collected:
 
-| Output | WMI class | Selected identity fields | Audit result |
-|---|---|---|---|
-| `runtime/processes.txt` | `Win32_Process` | `ProcessId`, `ParentProcessId`, executable path, command line | PID exists, but no process creation time |
-| `runtime/services.txt` | `Win32_Service` | `Name`, display name, state, start mode, start name, path | `ProcessId` is omitted |
-| `drivers/system-drivers.txt` | `Win32_SystemDriver` | `Name`, display name, state, start mode, path, service type | Heuristic name filter; no PnP association |
-| `drivers/signed-pnp-drivers.txt` | `Win32_PnPSignedDriver` | device name, manufacturer, provider, version/date, INF, signed flag, signer | `DeviceID` is omitted |
-| `network/network-adapters.txt` | `Win32_NetworkAdapter` | name, connection fields, MAC, `PNPDeviceID`, speed | Device instance key exists, but is not joined to other result sets |
-
-The generic `CollectWmi` method serializes each query to a separate JSON array. No explicit relationship graph or join result is currently produced.
-
-## 2. Relationship audit
-
-| Required relationship | Available authoritative key / relationship | Current state |
+| Source | Identity fields | Output |
 |---|---|---|
-| Network adapter → PnP device instance | `Win32_NetworkAdapter.PNPDeviceID` ↔ `Win32_PnPEntity.DeviceID` | Partial: adapter-side ID only |
-| PnP device → signed driver package | `Win32_PnPEntity.DeviceID` ↔ `Win32_PnPSignedDriver.DeviceID` | Missing: signed-driver query omits `DeviceID` |
-| PnP device → active system driver | `Win32_SystemDriverPNPEntity` association (`Antecedent` device, `Dependent` driver) | Missing: association class is not queried |
-| PnP device → driver service name | `Win32_PnPEntity.Service` ↔ `Win32_SystemDriver.Name` | Missing: PnP entity is not queried |
-| Service → process | `Win32_Service.ProcessId` ↔ `Win32_Process.ProcessId` | Missing: service query omits `ProcessId` |
-| Process instance → PID generation | `Win32_Process.CreationDate` plus `ProcessId` | Partial: creation time is omitted |
+| `Win32_Process` | `ProcessId`, `ParentProcessId`, `CreationDate` | `runtime/processes.txt` |
+| `Win32_Service` | `Name`, `State`, `ProcessId` | `runtime/services.txt` |
+| `Win32_SystemDriver` | `Name`, `State`, `ServiceType`, path metadata | `drivers/system-drivers.txt` |
+| `Win32_PnPSignedDriver` | `DeviceID`, `InfName`, signer/provider/version metadata | `drivers/signed-pnp-drivers.txt` |
+| `Win32_PnPEntity` | `DeviceID`, `Service`, `ClassGuid`, `HardwareID`, `Present`, `Status`, `ConfigManagerErrorCode` | `drivers/pnp-devices.json` |
+| `Win32_SystemDriverPNPEntity` | `Antecedent` and `Dependent` object references, raw paths and extracted keys | `drivers/pnp-system-driver-associations.json` |
+| `Win32_NetworkAdapter` | `PNPDeviceID` and adapter identity metadata | `network/network-adapters.txt` |
 
-**Finding A02-P1:** the collector inventories these objects separately but cannot currently prove that a particular adapter, PnP device instance, active driver, signed driver package, service, and process belong to one ownership chain.
+The prior keyword filters on system drivers and signed PnP drivers were removed. The network-adapter inventory no longer excludes virtual adapters solely because they lack a connection name.
 
-## 3. False-negative risks
+## 2. Deterministic identity graph
 
-1. The `Win32_NetworkAdapter` query filters to `PhysicalAdapter=True OR NetConnectionID IS NOT NULL`. A virtual adapter with no connection name can be omitted.
-2. `Win32_SystemDriver` is filtered by name/display-name substrings such as `tun`, `wintun`, `wireguard`, `tap`, and `ndis`. A driver with a vendor-specific service name can be missed.
-3. `Win32_PnPSignedDriver` is filtered by device/provider display-name substrings rather than joined by device instance ID. A valid driver package can be omitted when its display name/provider does not match those terms.
-4. The generic WMI normalizer calls `ToString()` for non-array values. Before collecting WMI association references, their runtime representation must be verified and serialized as stable object paths/keys rather than assumed to be useful strings.
+`DriverIdentityCorrelator` emits schema version 1 at `drivers/identity-correlation.json`.
 
-## 4. Correct relationship semantics
+Authoritative joins:
 
-- Use device instance IDs as the adapter-to-PnP and PnP-to-signed-driver join keys. Preserve the raw values; normalize only for case-insensitive comparison.
-- Prefer the documented `Win32_SystemDriverPNPEntity` association for the PnP-device-to-active-driver edge. Treat `Win32_PnPEntity.Service` ↔ `Win32_SystemDriver.Name` as a cross-check, not a substitute for the association.
-- Use `Win32_Service.ProcessId` to link user-mode services to `Win32_Process.ProcessId`; include process creation time to reduce PID-reuse ambiguity.
-- Allow many services to share one process. Do not force a one-service/one-process mapping.
-- Do not invent a user-mode process owner for a kernel driver. A kernel driver’s PnP/driver-service relationship is a different edge; a process association may be `not-applicable`.
-- Never infer ownership from display-name or file-path substring similarity alone.
-- Preserve raw source records and emit explicit edge status: `verified`, `partial`, `ambiguous`, `missing`, `not-applicable`, or `error`.
+1. Adapter `PNPDeviceID` ↔ PnP entity `DeviceID`.
+2. PnP entity `DeviceID` ↔ signed driver `DeviceID`.
+3. PnP entity / system driver through `Win32_SystemDriverPNPEntity` Antecedent/Dependent object-path keys.
+4. PnP entity `Service` ↔ service `Name` as a cross-check.
+5. Service `ProcessId` ↔ process `ProcessId`, with `CreationDate` included in the process-instance node identity.
 
-## 5. Minimal next implementation boundary
+Raw device IDs are preserved. Matching is trimmed and case-insensitive; display names and file-path similarity are not identity keys.
 
-1. Add `ProcessId` to the `Win32_Service` projection and `CreationDate` to the `Win32_Process` projection.
-2. Add a targeted `Win32_PnPEntity` projection containing at least `DeviceID`, `Service`, `ClassGuid`, `HardwareID`, `Present`, `Status`, and `ConfigManagerErrorCode`.
-3. Add `DeviceID` and the relevant driver/package identity fields to `Win32_PnPSignedDriver`; select/join by device instance ID rather than display-name heuristics.
-4. Collect `Win32_SystemDriverPNPEntity` and explicitly serialize its `Antecedent` / `Dependent` references after validating the WMI value representation on Windows.
-5. Produce a deterministic correlation result with explicit missing/ambiguous/not-applicable states. Keep source inventories intact.
-6. Add pure mapping tests for unmatched IDs, duplicate IDs, multiple services sharing a PID, stopped services/PID 0, missing driver associations, and PID-generation changes. Keep Windows WMI smoke tests read-only.
+Edge statuses are explicit: `verified`, `partial`, `ambiguous`, `missing`, `not-applicable`, and `error`.
 
-No service, process, driver, device, adapter, route, DNS, proxy, firewall, or other system configuration is changed by this audit.
+- Multiple exact matches are ambiguous; the collector does not pick one.
+- Missing IDs do not fall back to display-name matching.
+- Multiple services may point to one process.
+- A stopped service with PID 0 is not applicable; a running service with PID 0 is missing.
+- A PID with multiple observed process generations is ambiguous.
+- Missing process creation time downgrades the edge to partial.
+- An unresolved WMI reference prevents a false claim that the device has no driver association.
+- Kernel-driver ownership is not fabricated as a user-mode process relationship.
 
-## 6. Microsoft schema references
+## 3. Tests added
 
-- Win32_Service (documents ProcessId): https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-service
-- Win32_PnPEntity (documents DeviceID and Service): https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-pnpentity
-- Win32_PnPSignedDriver (documents DeviceID and signed-driver metadata): https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/aa394354(v=vs.85)
-- Win32_SystemDriver (system driver for a base service): https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-systemdriver
-- Win32_SystemDriverPNPEntity (PnP device ↔ supporting system driver association): https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-systemdriverpnpentity
+`DriverIdentityCorrelatorTests` covers:
+
+- exact adapter → PnP → signed-driver → system-driver → service → process links;
+- missing and duplicate device instance IDs;
+- duplicate signed-driver packages and multiple driver associations;
+- multiple services sharing one process;
+- stopped service / PID 0;
+- duplicate process records for a reused PID;
+- missing process creation time;
+- unresolved native association references, including references whose device key cannot be extracted.
+
+These are pure deterministic mapping tests and do not modify operating-system state.
+
+## 4. Windows native association verification
+
+CI run `50311481597` completed successfully for implementation commit `153437d25ee359bf103ef898f1d61283a702077f`.
+
+Observed on the Windows runner during the native diagnostics bundle smoke test:
+
+- PnP device records: 61
+- `Win32_SystemDriverPNPEntity` association records: 44
+- identity graph edges: 432
+- Windows read-only collection smoke test: passed
+- diagnostics bundle / ZIP integrity smoke test: passed
+
+The run reported one expected environment limitation: the Application event channel was absent on the runner. The collector preserved a header-only CSV and an explicit FAILED manifest/error record; this was not treated as an empty successful event collection.
+
+A follow-up CI assertion was added in commit `5839ccb2809b8b55bf1b4308e1186578bf3dfdb2` to require at least one resolvable Antecedent/Dependent key whenever the native association query returns rows. That additional assertion is awaiting its own CI run; it must not be represented as already validated by run `50311481597`.
+
+## 5. Remaining acceptance boundary
+
+- Windows 11 real-machine acceptance is still pending.
+- The GitHub Windows runner validates the WMI query and collector behavior, but is not the user's Windows 11 machine.
+- No real-machine TUN adapter / vendor driver ownership chain is claimed until it is observed and independently reviewed on that machine.
+- No service, process, driver, device, adapter, route, DNS, proxy, firewall, or other system configuration is changed.
+- No diagnostic data is uploaded by the collector or CI smoke test.
+
+## 6. Decision
+
+A-02 second-round source implementation and pure mapping tests are present. The first implementation CI run passed on Ubuntu and Windows, including Windows WMI inventory collection. The additional resolved-reference CI assertion remains pending. A-02 must not be marked fully accepted until that assertion is validated and Windows 11 real-machine evidence is reviewed.
