@@ -306,7 +306,11 @@ jobs:
               throw "Unknown native WMI association reference status: $($association.referenceStatus)"
             }
           }
-          "WMI PnP devices: $($pnpDevices.Count); native driver associations: $($driverAssociations.Count); identity edges: $($identityGraph.edges.Count)"
+          $resolvedAssociations = @($driverAssociations | Where-Object { $_.referenceStatus -eq 'resolved' })
+          if ($driverAssociations.Count -gt 0 -and $resolvedAssociations.Count -eq 0) {
+            throw 'The native WMI association query returned rows, but no Antecedent/Dependent object-path keys could be resolved.'
+          }
+          "WMI PnP devices: $($pnpDevices.Count); native driver associations: $($driverAssociations.Count); resolved associations: $($resolvedAssociations.Count); identity edges: $($identityGraph.edges.Count)"
 
           # Verify the ZIP contains every generated file and preserves the key
           # human-review records byte-for-byte without uploading diagnostic data.
