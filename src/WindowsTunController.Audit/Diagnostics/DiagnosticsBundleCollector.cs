@@ -38,18 +38,19 @@ public sealed class DiagnosticsBundleCollector
         CollectWmi(root, "system/bios.txt", "SELECT Manufacturer,SMBIOSBIOSVersion,ReleaseDate,BIOSVersion FROM Win32_BIOS");
         CollectWmi(root, "system/hotfixes.txt", "SELECT HotFixID,Description,InstalledOn,InstalledBy FROM Win32_QuickFixEngineering");
         CollectWmi(root, "system/display-adapters.txt", "SELECT Name,DriverVersion,DriverDate,Status,PNPDeviceID FROM Win32_VideoController");
-        CollectWmi(root, "runtime/processes.txt", "SELECT Name,ProcessId,ParentProcessId,ExecutablePath,CommandLine FROM Win32_Process");
-        CollectWmi(root, "runtime/services.txt", "SELECT Name,DisplayName,State,StartMode,StartName,PathName FROM Win32_Service");
+        CollectWmi(root, "runtime/processes.txt", "SELECT Name,ProcessId,ParentProcessId,CreationDate,ExecutablePath,CommandLine FROM Win32_Process");
+        CollectWmi(root, "runtime/services.txt", "SELECT Name,DisplayName,State,StartMode,StartName,PathName,ProcessId FROM Win32_Service");
         CollectWmi(root, "drivers/system-drivers.txt",
-            "SELECT Name,DisplayName,State,StartMode,PathName,ServiceType FROM Win32_SystemDriver WHERE Name LIKE '%tun%' OR Name LIKE '%wintun%' OR Name LIKE '%wireguard%' OR Name LIKE '%tap%' OR Name LIKE '%ndis%' OR DisplayName LIKE '%tun%' OR DisplayName LIKE '%wintun%' OR DisplayName LIKE '%wireguard%' OR DisplayName LIKE '%tap%' OR DisplayName LIKE '%ndis%'");
+            "SELECT Name,DisplayName,State,StartMode,PathName,ServiceType FROM Win32_SystemDriver");
         CollectWmi(root, "drivers/signed-pnp-drivers.txt",
-            "SELECT DeviceName,Manufacturer,DriverProviderName,DriverVersion,DriverDate,InfName,IsSigned,Signer FROM Win32_PnPSignedDriver WHERE DeviceName LIKE '%network%' OR DeviceName LIKE '%tun%' OR DeviceName LIKE '%wintun%' OR DeviceName LIKE '%wireguard%' OR DriverProviderName LIKE '%wireguard%'");
+            "SELECT DeviceID,DeviceName,Manufacturer,DriverProviderName,DriverVersion,DriverDate,InfName,IsSigned,Signer FROM Win32_PnPSignedDriver");
         CollectCommand(root, "drivers/driverquery.txt", "driverquery.exe", "/v");
 
         CollectEvents(root, "System", days);
         CollectEvents(root, "Application", days);
         CollectReliability(root, days);
         CollectNetworkReadOnly(root);
+        CollectIdentityCorrelation(root);
         CollectNativeSnapshot(root);
         CollectWerInventory(root, days);
         if (!string.IsNullOrWhiteSpace(controllerLogPath))
@@ -104,6 +105,129 @@ public sealed class DiagnosticsBundleCollector
             Record(relativePath, "SUCCESS", target, $"Records={rows.Count}");
         }
         catch (Exception ex) { Fail(relativePath, target, ex); }
+    }
+
+    private void CollectIdentityCorrelation(string root)
+    {
+        var target = Path.Combine(root, "drivers", "identity-correlation.json");
+        try
+        {
+            var adapterRows = ReadWmiRows("SELECT Name,PNPDeviceID FROM Win32_NetworkAdapter");
+            var deviceRows = ReadWmiRows("SELECT DeviceID,Service,ClassGuid,HardwareID,Present,Status,ConfigManagerErrorCode FROM Win32_PnPEntity");
+            var signedRows = ReadWmiRows("SELECT DeviceID,DeviceName,Manufacturer,DriverProviderName,DriverVersion,DriverDate,InfName,IsSigned,Signer FROM Win32_PnPSignedDriver");
+            var systemRows = ReadWmiRows("SELECT Name,DisplayName,State,StartMode,PathName,ServiceType FROM Win32_SystemDriver");
+            var serviceRows = ReadWmiRows("SELECT Name,DisplayName,State,StartMode,StartName,PathName,ProcessId FROM Win32_Service");
+            var processRows = ReadWmiRows("SELECT Name,ProcessId,ParentProcessId,CreationDate,ExecutablePath FROM Win32_Process");
+
+            var associationRows = new List<DriverAssociationIdentityInput>();
+            var associationEvidence = new List<Dictionary<string, object?>>();
+            using (var searcher = new ManagementObjectSearcher(
+                "SELECT Antecedent,Dependent FROM Win32_SystemDriverPNPEntity"))
+            using (var results = searcher.Get())
+            {
+                foreach (ManagementObject item in results)
+                {
+                    using (item)
+                    {
+                        var antecedent = GetWmiReferencePath(item["Antecedent"]);
+                        var dependent = GetWmiReferencePath(item["Dependent"]);
+                        var deviceId = ExtractWmiObjectPathKey(antecedent, "DeviceID");
+                        var driverName = ExtractWmiObjectPathKey(dependent, "Name");
+                        var status = deviceId is not null && driverName is not null ? "resolved" : "unresolved";
+                        associationRows.Add(new DriverAssociationIdentityInput(deviceId, driverName, status));
+                        associationEvidence.Add(new Dictionary<string, object?>
+                        {
+                            ["antecedentObjectPath"] = antecedent,
+                            ["dependentObjectPath"] = dependent,
+                            ["deviceId"] = deviceId,
+                            ["driverName"] = driverName,
+                            ["referenceStatus"] = status
+                        });
+                    }
+                }
+            }
+
+            File.WriteAllText(Path.Combine(root, "drivers", "pnp-devices.json"),
+                JsonSerializer.Serialize(deviceRows, JsonOptions), Utf8);
+            File.WriteAllText(Path.Combine(root, "drivers", "pnp-system-driver-associations.json"),
+                JsonSerializer.Serialize(associationEvidence, JsonOptions), Utf8);
+
+            var correlation = DriverIdentityCorrelator.Resolve(
+                adapterRows.Select(row => new AdapterIdentityInput(Text(row, "Name") ?? "(unnamed)", Text(row, "PNPDeviceID"))),
+                deviceRows.Select(row => new PnpDeviceIdentityInput(Text(row, "DeviceID") ?? "", Text(row, "Service"))),
+                signedRows.Select(row => new SignedDriverIdentityInput(Text(row, "DeviceID") ?? "", Text(row, "DeviceName"), Text(row, "InfName"))),
+                systemRows.Select(row => new SystemDriverIdentityInput(Text(row, "Name") ?? "")),
+                associationRows,
+                serviceRows.Select(row => new ServiceIdentityInput(Text(row, "Name") ?? "", Number(row, "ProcessId"), Text(row, "State") ?? "")),
+                processRows.Select(row => new ProcessIdentityInput(Number(row, "ProcessId"), Text(row, "CreationDate"))));
+
+            File.WriteAllText(target, JsonSerializer.Serialize(correlation, JsonOptions), Utf8);
+            var verified = correlation.Edges.Count(edge => edge.Status == "verified");
+            var unresolved = correlation.Edges.Count(edge => edge.Status is "missing" or "ambiguous" or "partial" or "error");
+            Record("DriverIdentityCorrelation", "SUCCESS", target,
+                $"Edges={correlation.Edges.Count}; Verified={verified}; MissingOrAmbiguousOrPartial={unresolved}; associationReferences={associationRows.Count}. Status counts describe evidence, not device health.");
+        }
+        catch (Exception ex) { Fail("DriverIdentityCorrelation", target, ex); }
+    }
+
+    private static List<Dictionary<string, object?>> ReadWmiRows(string query)
+    {
+        using var searcher = new ManagementObjectSearcher(query);
+        using var results = searcher.Get();
+        var rows = new List<Dictionary<string, object?>>();
+        foreach (ManagementObject item in results)
+        {
+            using (item)
+            {
+                var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                foreach (PropertyData property in item.Properties)
+                    row[property.Name] = Normalize(property.Value);
+                rows.Add(row);
+            }
+        }
+        return rows;
+    }
+
+    private static string? Text(IReadOnlyDictionary<string, object?> row, string key) =>
+        row.TryGetValue(key, out var value) ? value?.ToString() : null;
+
+    private static uint Number(IReadOnlyDictionary<string, object?> row, string key) =>
+        uint.TryParse(Text(row, key), out var value) ? value : 0;
+
+    private static string? GetWmiReferencePath(object? value) => value switch
+    {
+        null => null,
+        ManagementPath path => path.Path,
+        ManagementObject managementObject => managementObject.Path.Path,
+        ManagementBaseObject reference =>
+            reference["__RELPATH"]?.ToString() ?? reference["__PATH"]?.ToString(),
+        string text => text,
+        _ => null
+    };
+
+    private static string? ExtractWmiObjectPathKey(string? objectPath, string key)
+    {
+        if (string.IsNullOrWhiteSpace(objectPath)) return null;
+        var marker = key + "=";
+        var markerIndex = objectPath.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (markerIndex < 0) return null;
+        var index = markerIndex + marker.Length;
+        if (index >= objectPath.Length || objectPath[index] != '"') return null;
+        index++;
+        var value = new StringBuilder();
+        while (index < objectPath.Length)
+        {
+            var current = objectPath[index++];
+            if (current == '"') return value.ToString();
+            if (current == '\\' && index < objectPath.Length)
+            {
+                var escaped = objectPath[index++];
+                if (escaped is '\\' or '"') value.Append(escaped);
+                else value.Append('\\').Append(escaped);
+            }
+            else value.Append(current);
+        }
+        return null;
     }
 
     private void CollectEvents(string root, string logName, int days)
@@ -221,7 +345,7 @@ public sealed class DiagnosticsBundleCollector
         CollectCommand(root, "network/netsh-ipv4-interfaces.txt", "netsh.exe", "interface ipv4 show interfaces");
         CollectCommand(root, "network/netsh-ipv6-interfaces.txt", "netsh.exe", "interface ipv6 show interfaces");
         CollectWmi(root, "network/network-adapters.txt",
-            "SELECT Name,NetConnectionID,NetConnectionStatus,MACAddress,PNPDeviceID,Speed FROM Win32_NetworkAdapter WHERE PhysicalAdapter=True OR NetConnectionID IS NOT NULL");
+            "SELECT Name,NetConnectionID,NetConnectionStatus,MACAddress,PNPDeviceID,Speed,PhysicalAdapter FROM Win32_NetworkAdapter");
         Record("network-state", "PARTIAL", Path.Combine(root, "network"),
             "Collected read-only command output and adapter inventory. The native Snapshot collector remains the authoritative structured source for addresses, DNS, routes and metrics.");
     }
