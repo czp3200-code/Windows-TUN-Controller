@@ -30,7 +30,11 @@ public sealed record NetworkAdapterSnapshot(
     bool? DhcpEnabled,
     IReadOnlyList<string> UnicastAddresses,
     IReadOnlyList<string> GatewayAddresses,
-    IReadOnlyList<string> DnsServers);
+    IReadOnlyList<string> DnsServers,
+    ulong? InterfaceLuid,
+    uint? NativeInterfaceIndex,
+    string IdentityStatus,
+    IReadOnlyList<string> IdentityErrors);
 
 public sealed record CollectionError(
     string Scope,

@@ -43,6 +43,31 @@ public sealed class NetworkSnapshotCollector
         }
 
         var nativeData = new NativeNetworkDataCollector().Collect(bestRouteDestinations, bestRouteInterfaceIndex);
+        var associatedAdapters = adapters.Select(adapter =>
+        {
+            var identity = AdapterIdentityResolver.Resolve(
+                adapter.Id,
+                adapter.Ipv4Index,
+                adapter.Ipv6Index,
+                nativeData.InterfaceMetrics);
+            foreach (var identityError in identity.Errors)
+                errors.Add(new CollectionError($"adapter-identity:{adapter.Id}", identity.Status, identityError));
+
+            return adapter with
+            {
+                InterfaceLuid = identity.InterfaceLuid,
+                NativeInterfaceIndex = identity.NativeInterfaceIndex,
+                IdentityStatus = identity.Status,
+                IdentityErrors = identity.Errors
+            };
+        }).ToArray();
+
+        var identitySuccessCount = associatedAdapters.Count(adapter => adapter.IdentityStatus == "collected");
+        var identityPartialCount = associatedAdapters.Count(adapter => adapter.IdentityStatus == "partial");
+        var identityFailureCount = associatedAdapters.Length - identitySuccessCount - identityPartialCount;
+        var identityStatus = identityFailureCount > 0
+            ? identitySuccessCount + identityPartialCount > 0 ? "partial" : "error"
+            : identityPartialCount > 0 ? "partial" : "collected";
 
         return new NetworkSnapshot(
             SchemaVersion: 1,
@@ -53,6 +78,8 @@ public sealed class NetworkSnapshotCollector
             [
                 new("network-adapters", "collected",
                     "Enumerated adapters using System.Net.NetworkInformation."),
+                new("adapter-identity-association", identityStatus,
+                    $"GUID to LUID to Interface Index association: {identitySuccessCount} collected, {identityPartialCount} partial, {identityFailureCount} failed."),
                 new("unicast-addresses", "collected",
                     "Captured addresses and prefix lengths exposed by the managed API."),
                 new("gateway-addresses", "collected",
@@ -63,7 +90,7 @@ public sealed class NetworkSnapshotCollector
                     "WFP enumeration is deliberately outside this initial read-only collector."),
                 .. nativeData.Coverage
             ],
-            Adapters: adapters,
+            Adapters: associatedAdapters,
             Routes: nativeData.Routes,
             InterfaceMetrics: nativeData.InterfaceMetrics,
             BestRouteQueries: nativeData.BestRouteQueries,
@@ -133,7 +160,11 @@ public sealed class NetworkSnapshotCollector
             DhcpEnabled: dhcpEnabled,
             UnicastAddresses: unicast,
             GatewayAddresses: gateways,
-            DnsServers: dnsServers);
+            DnsServers: dnsServers,
+            InterfaceLuid: null,
+            NativeInterfaceIndex: null,
+            IdentityStatus: "not-checked",
+            IdentityErrors: []);
     }
 
     private static CollectionError ToError(string scope, Exception exception) =>

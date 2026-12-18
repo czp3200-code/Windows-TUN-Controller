@@ -16,6 +16,12 @@ internal static class IpHelperNativeMethods
     internal static extern uint GetIpInterfaceTable(ushort family, out IntPtr table);
 
     [DllImport("iphlpapi.dll", ExactSpelling = true)]
+    internal static extern uint ConvertInterfaceGuidToLuid(ref Guid interfaceGuid, out NativeNetLuid interfaceLuid);
+
+    [DllImport("iphlpapi.dll", ExactSpelling = true)]
+    internal static extern uint ConvertInterfaceLuidToIndex(ref NativeNetLuid interfaceLuid, out uint interfaceIndex);
+
+    [DllImport("iphlpapi.dll", ExactSpelling = true)]
     internal static extern uint GetBestRoute2(
         ref NativeNetLuid interfaceLuid,
         uint interfaceIndex,
@@ -24,7 +30,6 @@ internal static class IpHelperNativeMethods
         uint addressSortOptions,
         out NativeMibIpForwardRow2 bestRoute,
         out NativeSockaddrInet bestSourceAddress);
-
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     internal delegate void IpForwardChangeCallback(
