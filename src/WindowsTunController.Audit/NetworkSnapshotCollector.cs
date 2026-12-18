@@ -20,6 +20,7 @@ public sealed class NetworkSnapshotCollector
         var errors = new List<CollectionError>();
 
         NetworkInterface[] interfaces;
+        var interfaceEnumerationSucceeded = true;
         try
         {
             interfaces = NetworkInterface.GetAllNetworkInterfaces();
@@ -27,6 +28,7 @@ public sealed class NetworkSnapshotCollector
         catch (Exception ex)
         {
             errors.Add(ToError("network-interfaces", ex));
+            interfaceEnumerationSucceeded = false;
             interfaces = [];
         }
 
@@ -65,9 +67,17 @@ public sealed class NetworkSnapshotCollector
         var identitySuccessCount = associatedAdapters.Count(adapter => adapter.IdentityStatus == "collected");
         var identityPartialCount = associatedAdapters.Count(adapter => adapter.IdentityStatus == "partial");
         var identityFailureCount = associatedAdapters.Length - identitySuccessCount - identityPartialCount;
-        var identityStatus = identityFailureCount > 0
-            ? identitySuccessCount + identityPartialCount > 0 ? "partial" : "error"
-            : identityPartialCount > 0 ? "partial" : "collected";
+        var adapterCaptureFailureCount = errors.Count(error =>
+            error.Scope.StartsWith("adapter:", StringComparison.Ordinal));
+        var managedCollectionStatus = GetManagedCollectionStatus(
+            interfaceEnumerationSucceeded, adapters.Count, adapterCaptureFailureCount);
+        var identityStatus = GetIdentityAssociationStatus(
+            interfaceEnumerationSucceeded,
+            associatedAdapters.Length,
+            adapterCaptureFailureCount,
+            identitySuccessCount,
+            identityPartialCount,
+            identityFailureCount);
 
         return new NetworkSnapshot(
             SchemaVersion: 1,
@@ -76,15 +86,15 @@ public sealed class NetworkSnapshotCollector
             OperatingSystem: Environment.OSVersion.VersionString,
             Coverage:
             [
-                new("network-adapters", "collected",
-                    "Enumerated adapters using System.Net.NetworkInformation."),
+                new("network-adapters", managedCollectionStatus,
+                    $"Enumerated adapters using System.Net.NetworkInformation: {adapters.Count} captured, {adapterCaptureFailureCount} failed."),
                 new("adapter-identity-association", identityStatus,
                     $"GUID to LUID to Interface Index association: {identitySuccessCount} collected, {identityPartialCount} partial, {identityFailureCount} failed."),
-                new("unicast-addresses", "collected",
+                new("unicast-addresses", managedCollectionStatus,
                     "Captured addresses and prefix lengths exposed by the managed API."),
-                new("gateway-addresses", "collected",
+                new("gateway-addresses", managedCollectionStatus,
                     "Captured gateway addresses exposed by the managed API."),
-                new("dns-server-configuration", "collected",
+                new("dns-server-configuration", managedCollectionStatus,
                     "Captured per-interface DNS server addresses exposed by the managed API."),
                 new("wfp-inventory", "not-implemented",
                     "WFP enumeration is deliberately outside this initial read-only collector."),
@@ -95,6 +105,42 @@ public sealed class NetworkSnapshotCollector
             InterfaceMetrics: nativeData.InterfaceMetrics,
             BestRouteQueries: nativeData.BestRouteQueries,
             Errors: errors.Concat(nativeData.Errors).ToArray());
+    }
+
+    internal static string GetManagedCollectionStatus(
+        bool enumerationSucceeded,
+        int capturedAdapterCount,
+        int adapterCaptureFailureCount)
+    {
+        if (!enumerationSucceeded)
+            return capturedAdapterCount > 0 ? "partial" : "error";
+
+        if (adapterCaptureFailureCount > 0)
+            return capturedAdapterCount > 0 ? "partial" : "error";
+
+        return capturedAdapterCount == 0 ? "empty" : "collected";
+    }
+
+    internal static string GetIdentityAssociationStatus(
+        bool enumerationSucceeded,
+        int capturedAdapterCount,
+        int adapterCaptureFailureCount,
+        int identitySuccessCount,
+        int identityPartialCount,
+        int identityFailureCount)
+    {
+        if (!enumerationSucceeded)
+            return capturedAdapterCount > 0 ? "partial" : "error";
+
+        if (capturedAdapterCount == 0)
+            return adapterCaptureFailureCount > 0 ? "error" : "empty";
+
+        if (adapterCaptureFailureCount > 0)
+            return "partial";
+
+        return identityFailureCount > 0
+            ? identitySuccessCount + identityPartialCount > 0 ? "partial" : "error"
+            : identityPartialCount > 0 ? "partial" : "collected";
     }
 
     [SupportedOSPlatform("windows")]
