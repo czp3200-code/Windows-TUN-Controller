@@ -279,6 +279,44 @@ jobs:
           $manifest = Import-Csv -LiteralPath (Join-Path $bundle 'manifest.csv')
           if ($manifest.Count -lt 10) { throw 'Diagnostics manifest is unexpectedly incomplete.' }
 
+          # Verify the ZIP contains every generated file and preserves the key
+          # human-review records byte-for-byte without uploading diagnostic data.
+          $bundleFiles = @(Get-ChildItem -LiteralPath $bundle -Recurse -File)
+          foreach ($file in $bundleFiles) {
+            $relative = [System.IO.Path]::GetRelativePath($bundle, $file.FullName).Replace('\', '/')
+            $entry = "tun-diagnostics-smoke/$relative"
+            if ($entryNames -notcontains $entry) {
+              throw "Diagnostics ZIP is missing generated file: $relative"
+            }
+          }
+          foreach ($relative in @('00-summary.txt', 'manifest.csv', 'collection-errors.txt')) {
+            $sourcePath = Join-Path $bundle $relative
+            $expandedPath = Join-Path $expanded ("tun-diagnostics-smoke/" + $relative)
+            if ((Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $expandedPath -Algorithm SHA256).Hash) {
+              throw "Diagnostics ZIP content mismatch for: $relative"
+            }
+          }
+
+          $summaryPath = Join-Path $bundle '00-summary.txt'
+          $summaryText = Get-Content -LiteralPath $summaryPath -Raw
+          foreach ($statusGroup in @($manifest | Group-Object Status)) {
+            $expectedSummaryLine = "{0}: {1}" -f $statusGroup.Name, $statusGroup.Count
+            if (-not $summaryText.Contains($expectedSummaryLine)) {
+              throw "Diagnostics summary is missing manifest count: $expectedSummaryLine"
+            }
+          }
+          $errorsPath = Join-Path $bundle 'collection-errors.txt'
+          $errorsText = (Get-Content -LiteralPath $errorsPath -Raw).Trim()
+          $errorLines = @(Get-Content -LiteralPath $errorsPath | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+          if ($errorLines.Count -eq 0 -or $errorsText -eq 'No collection errors were reported.') {
+            if ($manifest | Where-Object { $_.Status -eq 'FAILED' -or $_.Status -eq 'PARTIAL' }) {
+              throw 'Diagnostics manifest reports FAILED/PARTIAL but the error list is empty.'
+            }
+          } elseif ($errorsText -eq 'No collection errors were reported.') {
+            throw 'Diagnostics error list contains inconsistent placeholder text.'
+          }
+
           # If the runner lacks the Application event channel, verify the collector
           # preserves the CSV shape while explicitly reporting FAILED (not zero events).
           $applicationEvents = Join-Path $bundle 'events/Application-events.csv'
