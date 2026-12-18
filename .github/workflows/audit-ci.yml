@@ -219,3 +219,39 @@ jobs:
             }
           }
           "Watch JSONL records: $($watchRecords.Count) (10-second bounded session)"
+      - name: Windows native diagnostics bundle smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP 'tun-diagnostics-smoke'
+          $zip = "$bundle.zip"
+          dotnet run --project src/WindowsTunController.Audit/WindowsTunController.Audit.csproj --configuration Release -- --diagnostics-bundle --output-dir $bundle --days 1
+          $required = @(
+            '00-summary.txt',
+            'manifest.csv',
+            'collection-errors.txt',
+            'README-PRIVACY.txt',
+            'network/network-snapshot.json',
+            'events/System-events.csv',
+            'events/Application-events.csv',
+            'events/System-critical-events.csv',
+            'events/Application-critical-events.csv',
+            'wer/report-file-inventory.csv'
+          )
+          foreach ($relative in $required) {
+            $path = Join-Path $bundle $relative
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "Diagnostics bundle is missing required output: $relative"
+            }
+          }
+          if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) {
+            throw 'Diagnostics ZIP was not created.'
+          }
+          $snapshot = Get-Content -LiteralPath (Join-Path $bundle 'network/network-snapshot.json') -Raw | ConvertFrom-Json
+          if ($snapshot.schemaVersion -ne 1) { throw 'Diagnostics bundle contains an invalid network snapshot schema.' }
+          $manifest = Import-Csv -LiteralPath (Join-Path $bundle 'manifest.csv')
+          if ($manifest.Count -lt 10) { throw 'Diagnostics manifest is unexpectedly incomplete.' }
+          "Diagnostics bundle files: $((Get-ChildItem -LiteralPath $bundle -Recurse -File).Count)"
+          "Diagnostics manifest records: $($manifest.Count)"
+          "Diagnostics ZIP size: $((Get-Item -LiteralPath $zip).Length)"
+
