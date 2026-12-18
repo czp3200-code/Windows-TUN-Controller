@@ -5,7 +5,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using WindowsTunController.Audit;
 using WindowsTunController.Audit.Models;
-using WindowsTunController.Audit.Native;\nusing WindowsTunController.Audit.Diagnostics;
+using WindowsTunController.Audit.Native;
+using WindowsTunController.Audit.Diagnostics;
 
 if (args.Length > 0 && args[0] == "--diagnostics-bundle")
 {
@@ -71,7 +72,8 @@ var jsonOptions = new JsonSerializerOptions
 
 if (args.Length > 0 && (args[0] is "--help" or "-h"))
 {
-    Console.WriteLine("WindowsTunController.Audit [--output <path>] [--watch] [--watch-for-seconds <seconds>] [--interface-index <index>] [--best-route <destination-ip>]...");\n    Console.WriteLine("WindowsTunController.Audit --diagnostics-bundle [--output-dir <path>] [--days 1..30] [--controller-log-path <path>] [--no-zip]");
+    Console.WriteLine("WindowsTunController.Audit [--output <path>] [--watch] [--watch-for-seconds <seconds>] [--interface-index <index>] [--best-route <destination-ip>]...");
+    Console.WriteLine("WindowsTunController.Audit --diagnostics-bundle [--output-dir <path>] [--days 1..30] [--controller-log-path <path>] [--no-zip]");
     Console.WriteLine("Collects a read-only snapshot of Windows adapters, addresses, gateways, DNS, IPv4/IPv6 routes and interface metrics.");
     Console.WriteLine("Each --best-route query is evaluated separately for matching interfaces; --interface-index can limit the query to one interface.");
     Console.WriteLine("GetBestRoute2 results are interface-constrained, not a global route winner.");
