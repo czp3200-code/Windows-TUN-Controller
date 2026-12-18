@@ -278,6 +278,33 @@ jobs:
           if ($snapshot.schemaVersion -ne 1) { throw 'Diagnostics bundle contains an invalid network snapshot schema.' }
           $manifest = Import-Csv -LiteralPath (Join-Path $bundle 'manifest.csv')
           if ($manifest.Count -lt 10) { throw 'Diagnostics manifest is unexpectedly incomplete.' }
+
+          # If the runner lacks the Application event channel, verify the collector
+          # preserves the CSV shape while explicitly reporting FAILED (not zero events).
+          $applicationEvents = Join-Path $bundle 'events/Application-events.csv'
+          $applicationHeader = 'TimeCreated,Id,Level,Provider,Machine,ProcessId,ThreadId,Message'
+          if ((Get-Content -LiteralPath $applicationEvents -TotalCount 1) -ne $applicationHeader) {
+            throw 'Application event CSV header is missing or malformed.'
+          }
+          $applicationErrors = @(Get-Content -LiteralPath (Join-Path $bundle 'collection-errors.txt') |
+            Where-Object { $_ -like 'Events:Application:Application-events.csv:*' })
+          if ($applicationErrors.Count -gt 0) {
+            $applicationLines = @(Get-Content -LiteralPath $applicationEvents)
+            if ($applicationLines.Count -ne 1) {
+              throw 'Unavailable Application event channel must produce a header-only placeholder CSV.'
+            }
+            $applicationRecord = @($manifest | Where-Object {
+              $_.Name -eq 'Events:Application:Application-events.csv'
+            })
+            if ($applicationRecord.Count -ne 1 -or $applicationRecord[0].Status -ne 'FAILED') {
+              throw 'Unavailable Application event channel must have exactly one FAILED manifest record.'
+            }
+            if ($applicationRecord[0].Detail -notmatch 'EventLogNotFoundException|EventLogException') {
+              throw 'Application event channel failure detail was not preserved in the manifest.'
+            }
+            'Verified missing Application event channel: header-only CSV + FAILED manifest + error record.'
+          }
+
           "Diagnostics bundle files: $((Get-ChildItem -LiteralPath $bundle -Recurse -File).Count)"
           "Diagnostics manifest records: $($manifest.Count)"
           "Diagnostics ZIP size: $((Get-Item -LiteralPath $zip).Length)"
