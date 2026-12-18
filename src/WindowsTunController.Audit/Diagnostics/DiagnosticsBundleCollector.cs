@@ -1,13 +1,15 @@
 using System.Diagnostics.Eventing.Reader;
 using System.IO.Compression;
 using System.Management;
-using System.Security.Principal;\nusing System.Runtime.Versioning;
+using System.Security.Principal;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 
 namespace WindowsTunController.Audit.Diagnostics;
 
-[SupportedOSPlatform("windows")]\npublic sealed class DiagnosticsBundleCollector
+[SupportedOSPlatform("windows")]
+public sealed class DiagnosticsBundleCollector
 {
     private readonly List<CollectionRecord> _manifest = [];
     private readonly List<string> _errors = [];
@@ -44,7 +46,8 @@ namespace WindowsTunController.Audit.Diagnostics;
         CollectEvents(root, "System", days);
         CollectEvents(root, "Application", days);
         CollectReliability(root, days);
-        CollectNetworkReadOnly(root);\n        CollectNativeSnapshot(root);
+        CollectNetworkReadOnly(root);
+        CollectNativeSnapshot(root);
         CollectWerInventory(root, days);
         if (!string.IsNullOrWhiteSpace(controllerLogPath))
             CopyControllerArtifacts(root, controllerLogPath);
@@ -357,7 +360,8 @@ the corresponding fault did not occur.
         _ => value.ToString() ?? value
     };
 
-    private static string Csv(string value) => "\"" + value.Replace("\"", "\"\"").Replace("\r", " ").Replace("\n", " ") + "\"";
+    private static string Csv(string value) => "\"" + value.Replace("\"", "\"\"").Replace("\r", " ").Replace("
+", " ") + "\"";
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private sealed record CollectionRecord(string Time, string Name, string Status, string Path, string Detail);
