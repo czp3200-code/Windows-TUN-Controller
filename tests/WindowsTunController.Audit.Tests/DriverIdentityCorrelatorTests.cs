@@ -95,6 +95,15 @@ public sealed class DriverIdentityCorrelatorTests
         Assert.AreEqual("partial", Edge(result, @"pnp-device:ROOT\X", "system-driver").Status);
     }
 
+    [TestMethod]
+    public void Unresolved_association_without_device_key_prevents_false_missing_claims()
+    {
+        var result = Resolve([], [new PnpDeviceIdentityInput("ROOT\\X", null)], [], [],
+            [new DriverAssociationIdentityInput(null, null, "unresolved")], [], []);
+
+        Assert.AreEqual("partial", Edge(result, @"pnp-device:ROOT\\X", "system-driver").Status);
+    }
+
     private static IdentityCorrelationResult Resolve(
         IEnumerable<AdapterIdentityInput> adapters,
         IEnumerable<PnpDeviceIdentityInput> devices,
